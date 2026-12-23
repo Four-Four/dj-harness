@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>DJ Harness</string>
+	<key>CFBundleExecutable</key>
+	<string>DJHarness</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.djharness</string>
+	<key>CFBundleIconFile</key>
+	<string>DJHarness</string>
+	<key>CFBundleName</key>
+	<string>DJ Harness</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>107</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.music</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>DJ Harness uses the microphone when you dictate a music request.</string>
+	<key>NSMusicFolderUsageDescription</key>
+	<string>DJ Harness reads your music files for local playback.</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>DJ Harness transcribes your spoken request on this Mac so you can review it before sending.</string>
+</dict>
+</plist>

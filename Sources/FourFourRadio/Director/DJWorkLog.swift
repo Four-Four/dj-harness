@@ -1,0 +1,165 @@
+import Combine
+import Foundation
+
+// Store only a short, public account of the work. The detailed tool log, API
+// payloads, audio and permission balance are deliberately outside this history.
+struct DJWork: Identifiable, Codable {
+  enum Kind: String, Codable {
+    case listener = "Listener request", refill = "Queue refill", research = "Research"
+  }
+  let id: UUID
+  let started: Date
+  let kind: Kind
+  let purpose: String
+  var update = ""
+  var plan: String?
+  var tracks: [String] = []
+  var steps: [String] = []
+  var clipReports: [String]?
+  var receipts: [String] = []
+  var replies = 0
+  var clipSeconds = 0
+  var estimate: Double? = 0
+  var outcome: String?
+  // Optional for activity saved by older builds.
+  var inputTokens: Int?
+  var reusedTokens: Int?
+  var writtenTokens: Int?
+
+  var usageHelp: String {
+    let cost = "Estimated API cost. Search fees may be incomplete."
+    guard let inputTokens, inputTokens > 0, let reusedTokens, let writtenTokens else { return cost }
+    let percent = (Double(reusedTokens) / Double(inputTokens)).formatted(.percent.precision(.fractionLength(0)))
+    return "\(inputTokens.formatted()) input tokens. Reused \(reusedTokens.formatted()) (\(percent)). Wrote \(writtenTokens.formatted()) to the cache. " + cost
+  }
+
+  var metrics: String {
+    var facts: [String] = []
+    if replies > 0 { facts.append(replies == 1 ? "1 reply" : "\(replies) replies") }
+    if clipSeconds > 0 { facts.append("\(clipSeconds)s audio sent") }
+    if let estimate, estimate > 0 {
+      facts.append("≈ " + estimate.formatted(.currency(code: "USD").precision(.fractionLength(2))))
+    }
+    return facts.joined(separator: " · ")
+  }
+
+  mutating func record(_ message: DirectorMessage) {
+    if let usage = message.usage {
+      replies += 1
+      if let tokens = usage.tokens {
+        inputTokens = (inputTokens ?? 0) + tokens.input
+        reusedTokens = (reusedTokens ?? 0) + tokens.cached
+        writtenTokens = (writtenTokens ?? 0) + tokens.written
+      }
+      clipSeconds += usage.audioSeconds ?? 0
+      if let total = estimate, usage.access == DirectorAccess.apiKey.rawValue, let cost = usage.estimatedUSD {
+        estimate = total + cost
+      } else { estimate = nil }
+      return
+    }
+    if let saved = message.receipt {
+      if receipts.count < 30 { receipts.append(String(saved.prefix(180))) }
+      return
+    }
+    if message.sender == RadioIdentity.title {
+      if ["Clip sent", "Clip skipped"].contains(message.title) {
+        if clipReports == nil { clipReports = [] }
+        clipReports?.append(String(message.preview.prefix(450)))
+      }
+      return
+    }
+    let label: String
+    switch message.title {
+    case "list_tracks", "search_library", "browse_library": label = "Library search"
+    case "request_stems": label = "Stem preparation"
+    case "shape_delay": label = "Live dub delay"
+    case "sample_bank": label = "Sampler"
+    case "layer_sources": label = "Layer sources"
+    case "compose_passage": label = "Deck arrangement"
+    case "rehearse_passage": label = "Rehearsal"
+    case "check_handoff": label = "Handoff check"
+    case "schedule_passage": label = "Scheduling request"
+    case "listen": label = "Requested audio"
+    case "preview_transition": label = "Transition check"
+    case "audition_transition": label = "Requested mix audition"
+    case "inspect_tracks": label = "Track details"
+    case "Web search": label = "Web search"
+    case "explore_connections": label = "Related tracks"
+    case "recall_notes", "review_saved_work": label = "Notebook"
+    case "library_coverage": label = "Library coverage"
+    case "read_set": label = "Set timeline"
+    case "handwritten_set_notes": label = "Handwritten notes"
+    default: return
+    }
+    let detail = message.preview == "{}" ? "" : String(message.preview.prefix(180))
+    let step = detail.isEmpty ? label : label + " · " + detail.replacingOccurrences(of: "\n", with: " / ")
+    if steps.count == 24 { steps.removeFirst() }
+    steps.append(step)
+  }
+}
+
+@MainActor final class DJWorkLog: ObservableObject {
+  @Published private(set) var history: [DJWork]
+  @Published private(set) var current: DJWork?
+  @Published private(set) var receipts: [String] = []
+  func playback(_ text: String) {
+    let entry = Date().formatted(date:.omitted,time:.standard) + " · " + String(text.prefix(480))
+    receipts = Array((receipts + [entry]).suffix(72))
+    defaults.set(receipts,forKey:"playbackReceipts.v1")
+  }
+  @Published var nextPurpose: String?
+  @Published var nextDate: Date?
+  @Published var caughtUp = false
+  @Published var failed = false
+  private let defaults: UserDefaults
+  private static let key = "recentDJWork.v1"
+
+  init(_ defaults: UserDefaults) {
+    self.defaults = defaults
+    receipts = defaults.stringArray(forKey:"playbackReceipts.v1") ?? []
+    history = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([DJWork].self, from: $0) } ?? []
+  }
+
+  func begin(_ kind: DJWork.Kind, purpose: String, transcript: @escaping DirectorMessage.Sink) -> DirectorMessage.Sink {
+    let id = UUID()
+    current = DJWork(id: id, started: Date(), kind: kind, purpose: String(purpose.prefix(600)))
+    return { [weak self] message in
+      guard let self, self.current?.id == id else { return }
+      transcript(message)
+      self.current?.record(message)
+    }
+  }
+
+  func finish(_ selection: Selection? = nil, queued: [Song] = [], outcome: String? = nil) {
+    guard var item = current else { return }
+    current = nil
+    item.update = selection?.activity ?? String((selection?.reason ?? "").prefix(450))
+    item.plan = selection?.setPlan?.nonempty
+    item.tracks = queued.map { String([$0.title, $0.artist].filter { !$0.isEmpty }.joined(separator: " · ").prefix(180)) }
+    for take in selection?.auditions ?? [] {
+      let p = take.mix.overlap
+      if let loop = p.loop { item.steps.append(loop.title + " · " + loop.request.summary) }
+      let bass = p.style == .automatic ? " · Bass out \(Int(p.bassOut * 100))% / in \(Int(p.bassIn * 100))%" : ""
+      item.steps.append("DJ chose \(p.style.rawValue) · Out \(radioTime(take.mix.exit)) → In \(radioTime(p.entry))" + bass)
+    }
+    item.outcome = outcome
+    var recent = [item] + history.prefix(39)
+    // Keep the saved record small even after a long, tool-heavy session.
+    while let data = try? JSONEncoder().encode(recent) {
+      if data.count <= 256 * 1024 {
+        defaults.set(data, forKey: Self.key)
+        break
+      }
+      recent.removeLast(max(1, recent.count / 4))
+    }
+    history = Array(recent)
+  }
+
+  func clear() {
+    current = nil
+    history = []
+    receipts = []
+    defaults.removeObject(forKey:"playbackReceipts.v1")
+    defaults.removeObject(forKey: Self.key)
+  }
+}

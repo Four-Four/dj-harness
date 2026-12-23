@@ -1,0 +1,285 @@
+import Foundation
+import AVFoundation
+import RadioBackend
+
+// Beat numbers are relative to the first source cue. Lead changes identify
+// tracks for the queue and history. They do not move a fader.
+struct PassageDraft: Codable, Sendable {
+  struct Move: Codable, Sendable, Equatable {
+    var beat: Double
+    var gain: Float?
+    var low: Float?
+    var mid: Float?
+    var high: Float?
+    var filter: Float?
+    var echo, reverb: Float?
+    var feedback, feedback_filter: Float?
+  }
+  struct Part: Codable, Sendable, Equatable {
+    var deck: Int
+    var id: String
+    var start: Int
+    var end: Int
+    var cue_seconds: Double
+    var lead_beat: Int?
+    var loop_beats: Int?
+    var stem: String?
+    var sync: Bool?
+    var advance_ms: Double?
+    var moves: [Move]?
+    var echo_beats: Double?
+    var feedback, decay_seconds: Float?
+    var sampler: SamplePattern?
+    var duck: Duck?
+    var shared: Bool?
+
+    var effects: [String] {
+      let keys = moves ?? []
+      var names = [String]()
+      if keys.contains(where: { ($0.filter ?? 0) != 0 }) { names.append("filter") }
+      if keys.contains(where: { ($0.echo ?? 0) > 0 }) { names.append("echo") }
+      if keys.contains(where: { ($0.reverb ?? 0) > 0 }) { names.append("reverb") }
+      if duck != nil { names.append("duck") }
+      return names
+    }
+  }
+  var parts: [Part]
+  var bus: SharedFX?
+
+  static func decode(_ rows: [Object]) throws -> Self {
+    guard (1...24).contains(rows.count) else { throw PlayerIssue("Supply 1–24 parts.") }
+    do {
+      let data = try JSONSerialization.data(withJSONObject: rows)
+      return Self(parts: try JSONDecoder().decode([Part].self, from: data))
+    } catch { throw PlayerIssue("Check part IDs, deck numbers, source seconds and beat numbers.") }
+  }
+  var length: Int { parts.map(\.end).max() ?? 0 }
+  var leads: [Int] {
+    parts.indices.filter { parts[$0].lead_beat != nil }
+      .sorted { parts[$0].lead_beat! < parts[$1].lead_beat! }
+  }
+  func validate() throws {
+    guard (1...24).contains(parts.count), (1...768).contains(length),
+          let first = leads.first, let last = leads.last,
+          parts[first].lead_beat == 0, parts[first].start == 0,
+          parts[first].advance_ms ?? 0 == 0, parts[last].end == length,
+          Set(leads.map { parts[$0].id }).count == leads.count
+    else { throw PlayerIssue("Begin with one full record leading at beat 0. Keep the last lead running to the end. Use each lead ID once.") }
+    try bus?.validate(length:length)
+    for (i,p) in parts.enumerated() {
+      guard p.sampler == nil ? (1...4).contains(p.deck) : p.deck == 5 else {
+        throw PlayerIssue("Use decks 1–4 for recordings and stems. Only sampler parts use channel 5.")
+      }
+      guard p.start >= 0, p.end > p.start,
+            (0...86400).contains(p.cue_seconds), (-50...50).contains(p.advance_ms ?? 0),
+            p.deck == 5 || !parts[..<i].contains(where: { $0.deck == p.deck && $0.start < p.end && p.start < $0.end })
+      else { throw PlayerIssue("Check deck \(p.deck) for overlapping parts or invalid cues.") }
+      if let duck = p.duck {
+        try duck.validate(available:Set(parts.filter {
+          $0.deck != p.deck && $0.start < p.end && p.start < $0.end
+        }.map(\.deck)))
+      }
+      if p.shared == true && (p.echo_beats != nil || p.feedback != nil || p.decay_seconds != nil ||
+          (p.moves ?? []).contains(where: { $0.feedback != nil || $0.feedback_filter != nil })) {
+        throw PlayerIssue("Put shared delay and room settings and feedback moves on bus. Set echo and reverb sends on the parts.")
+      }
+      if let pattern = p.sampler {
+        guard parts.filter({$0.deck == 5 && $0.start <= p.start && p.start < $0.end}).count <= 4 else {
+          throw PlayerIssue("Up to four sample parts can sound at once on channel 5.")
+        }
+        guard p.lead_beat == nil, p.loop_beats == nil, p.sync == nil, p.advance_ms == nil else {
+          throw PlayerIssue("A sampler plays on channel 5. Omit lead_beat, loop_beats, sync and advance_ms.")
+        }
+        try pattern.validate(length:p.end-p.start)
+      }
+      if let lead = p.lead_beat {
+        guard (p.start..<p.end).contains(lead), p.loop_beats == nil, p.stem == nil, p.sync != false
+        else { throw PlayerIssue("Use a synced, unlooped full record as lead. Put loops or stems on a separate deck.") }
+      }
+      if let n = p.loop_beats, !(1...64).contains(n) || n > p.end-p.start {
+        throw PlayerIssue("Fit at least one complete 1–64 beat loop inside its part.")
+      }
+      try TransitionFX.validate(p.echo_beats,p.feedback,p.decay_seconds)
+      let moves = p.moves ?? []
+      guard moves.count <= 32 else { throw PlayerIssue("Use up to 32 moves per part.") }
+      var previous = -1.0
+      for m in moves {
+        guard (Double(p.start)...Double(p.end)).contains(m.beat), m.beat > previous,
+              (-1...1).contains(m.filter ?? 0), (-1...1).contains(m.feedback_filter ?? 0),
+              (0...0.94).contains(m.feedback ?? 0),
+              [m.gain,m.low,m.mid,m.high,m.echo,m.reverb].allSatisfy({ (0...1).contains($0 ?? 1) })
+        else { throw PlayerIssue("Order the moves inside each part. Use gain, EQ, echo and reverb 0–1, filter −1 to 1.") }
+        previous = m.beat
+      }
+    }
+    for (a,b) in zip(leads,leads.dropFirst()) {
+      guard parts[a].lead_beat! < parts[b].lead_beat!, parts[a].end >= parts[b].lead_beat! else {
+        throw PlayerIssue("Each lead must last until the next lead starts.")
+      }
+    }
+  }
+}
+
+struct DeckPassage: Sendable {
+  struct Clip: Sendable {
+    let part: PassageDraft.Part
+    let song: Song
+    let source: Song
+    let cue: Double
+    let rate: Double
+    let offset: Double?
+    let duration: Double
+    var sample: RadioSample?
+    var info: Object {
+      var row: Object = ["deck":part.deck, "id":song.id, "cue_seconds":cue, "rate":rate,
+                         "start":part.start,"end":part.end,"source":part.stem ?? "full"]
+      row["lead_beat"] = part.lead_beat
+      row["loop_beats"] = part.loop_beats
+      row["attack_ms"] = offset
+      if let sample, let sequence = part.sampler {
+        var pad = sample.cut.info
+        pad["hits"] = sequence.steps.count
+        pad["repeat_beats"] = sequence.repeat_beats
+        pad["swing"] = sequence.swing
+        row["sampler"] = pad
+      }
+      row["duck"] = part.duck?.object
+      row["shared"] = part.shared
+      if !part.effects.isEmpty { row["effects"] = part.effects }
+      return row
+    }
+  }
+  let name: String
+  let draft: PassageDraft
+  let clips: [Clip]
+  let leads: [Int]
+  let bpm: Double
+  let continuation: PassageStart
+  var chatCues: [MixChat.Cue] = []
+  var beat: Double { 60/bpm }
+  var first: Clip { clips[leads[0]] }
+  var order: [String] { leads.map { clips[$0].song.id } }
+  var summary: String { name + " · " + leads.map { clips[$0].song.title }.joined(separator:" → ") }
+  var metadata: Object {
+    ["passage":name,"bpm":bpm,"lead_order":order,"beats":draft.length,
+     "seconds":Double(draft.length)*beat,"next_start":continuation.info(),"parts":clips.map(\.info),"chat_beats":chatCues.map(\.beat)]
+  }
+
+  // Resolve the physical cues before accepting a score. No analysis, model
+  // calls, or stem discovery can run on the output queue.
+  static func resolve(_ name: String, _ draft: PassageDraft, songs: [String:Song],
+                      samples: [String:RadioSample] = [:],
+                      stems: (URL) -> [String:URL] = { StemSeparationService.radioStems(for:$0) }) throws -> Self {
+    try draft.validate()
+    let leads = draft.leads
+    let root = draft.parts[leads[0]]
+    guard let song = songs[root.id] else { throw PlayerIssue("Unknown lead record.") }
+    let anchor = try MixDeck(song)
+    func closest(_ deck: MixDeck, _ cue: Double) -> Int? {
+      let i = deck.beats.indices.min { abs(deck.beats[$0].time-cue) < abs(deck.beats[$1].time-cue) }
+      if let i, abs(deck.beats[i].time-cue) < 0.85 { return i }
+      return nil
+    }
+    guard let i = closest(anchor,root.cue_seconds), (40...300).contains(anchor.beats[i].bpm) else {
+      throw PlayerIssue("Choose an anchor cue near a known beat.")
+    }
+    let bpm = anchor.beats[i].bpm, beat = 60/bpm
+    guard Double(draft.length)*beat <= 360 else { throw PlayerIssue("Use a passage of at most six minutes.") }
+    var continuation: PassageStart?
+    var pieces = [Int:Clip](), baseAttack = 0.0, loopSeconds = 0.0
+    for k in [leads[0]] + draft.parts.indices.filter({$0 != leads[0]}) {
+      try Task.checkCancellation()
+      let p = draft.parts[k]
+      guard let song = songs[p.id] else { throw PlayerIssue("Choose supplied library IDs.") }
+      if let pattern = p.sampler {
+        guard let sample = samples[pattern.key], sample.cut.id == song.id, sample.cut.stem == p.stem,
+              sample.cut.start_seconds == p.cue_seconds else {
+          throw PlayerIssue("Unknown or changed sample. Check sample_bank and use its key.")
+        }
+        var display = song
+        if sample.cut.masterIDs != nil {
+          display.title = sample.cut.title
+          display.artist = sample.cut.artist
+        }
+        pieces[k] = Clip(part:p,song:display,source:song,cue:p.cue_seconds,rate:1,offset:nil,
+                         duration:sample.duration,sample:sample)
+        continue
+      }
+      var source = song
+      if let stem = p.stem {
+        guard let url = stems(song.url)[stem] else {
+          throw PlayerIssue("No cached \(stem) for deck \(p.deck). Check available sources.")
+        }
+        source.url = url
+      }
+      let deck = k == leads[0] ? anchor : try MixDeck(source)
+      let count = p.loop_beats ?? (p.end-p.start)
+      let seconds = Double(count)*beat
+      var cue = p.cue_seconds, rate = 1.0
+      var attack: Double?
+      if p.sync != false {
+        guard let j = closest(deck,cue), deck.beats[j].bpm > 0 else {
+          throw PlayerIssue("Deck \(p.deck) needs a beat near its cue. An unsynced texture can use sync false.")
+        }
+        let grid = deck.beats
+        cue = grid[j].time
+        let period = 60/grid[j].bpm
+        let n = min(count,grid.count-j-1)
+        let span = n == count ? grid[j+n].time-cue : Double(count)*period
+        rate = span/seconds
+        guard (0.94...1.06).contains(rate),
+              (0...n).allSatisfy({abs(grid[j+$0].time-cue-Double($0)*rate*beat) <= 0.025}) else {
+          throw PlayerIssue("Deck \(p.deck) is outside ±6% or drifts over 25 ms. Try a different cue, shorter part or a free texture.")
+        }
+        if k == leads[0] {
+          // No rate discontinuity when entering from ordinary playback.
+          guard abs(span-seconds) < 0.025 else { throw PlayerIssue("Anchor tempo changes. Shorten this passage.") }
+          rate = 1
+        }
+        let times = grid[j..<min(j+min(count,16),grid.count)].map(\.time)
+        if times.count >= 4, let reader = try? BeatTiming(source.url) {
+          attack = try reader.measure(times).offsetMS
+        }
+        if k == leads[0] { baseAttack = attack ?? 0 }
+        else if let attack, abs(attack-baseAttack*rate) <= 45 {
+          cue += (attack-baseAttack*rate)/1000
+        }
+      }
+      cue += (p.advance_ms ?? 0)*rate/1000
+      if cue < 0 && cue > -0.05 { cue = 0 }
+      let end = cue + seconds*rate
+      guard cue >= 0, end + (p.loop_beats == nil ? 0.001 : 0.015) < deck.duration else {
+        throw PlayerIssue("Deck \(p.deck) exceeds its recording. Choose an earlier cue, shorter part or loop.")
+      }
+      if p.loop_beats != nil { loopSeconds += seconds }
+      let clip = Clip(part:p,song:song,source:source,cue:cue,rate:rate,offset:attack,duration:deck.duration)
+      pieces[k] = clip
+      if k == leads.last {
+        let frames = beat * MixDeck.hz
+        let played = (Double(p.end)*frames).rounded() - (Double(p.start)*frames).rounded()
+        continuation = PassageStart(deck, at:cue + played*rate/MixDeck.hz, rate:rate)
+      }
+    }
+    guard loopSeconds <= 120 else { throw PlayerIssue("Use up to 120 seconds of loop sources before repeats.") }
+    guard let continuation else { throw PlayerIssue("Missing final lead.") }
+    let score = Self(name:name,draft:draft,clips:draft.parts.indices.map { pieces[$0]! },
+                     leads:leads,bpm:bpm,continuation:continuation)
+    try score.checkDirections(songs)
+    return score
+  }
+
+  func checkDirections(_ songs: [String:Song]) throws {
+    for (i,c) in clips.enumerated() {
+      // Master offsets refer to presented output, never to a library file.
+      if c.sample?.cut.masterIDs != nil { continue }
+      let intent = (songs[c.song.id] ?? c.song).mixIntent
+      let span = c.sample?.cut.seconds ?? (Double(c.part.loop_beats ?? (c.part.end-c.part.start))*beat*c.rate)
+      guard !intent.protected.contains(where: {$0.overlaps(c.cue..<(c.cue+span))}),
+            i != leads.first || c.cue >= intent.earliestExit,
+            i == leads.first || c.cue >= (intent.enterAfter ?? 0),
+            c.cue+span <= (intent.exitBefore ?? .infinity) else {
+        throw PlayerIssue("Deck \(c.part.deck) conflicts with protected music or cue limits. Revise the timing.")
+      }
+    }
+  }
+}

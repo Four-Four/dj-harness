@@ -1,0 +1,17 @@
+{
+  "version": "4.19.0",
+  "commit": "c4b275a47932888216bade83aff2bbc73df0ff85",
+  "sourceURL": "https://codeload.github.com/sqlcipher/sqlcipher/tar.gz/refs/tags/v4.19.0",
+  "archiveSHA256": "7075f96cbabe45b4ecfc2e6b1745a625f856f695b0827a5506ce9ed85b906aa0",
+  "upstreamAmalgamation": {
+    "sqlite3.c": "8640c653acadf665cce6331646f60b5b74a4690746f2c4a2d8f688a0570a0c0c",
+    "sqlite3.h": "8a9d1bff44d75174ca6dea3ea9bac50a6104d86facb566647b8bb839375b7b3a"
+  },
+  "modification": "C identifier namespace ff_ (sqlite3/sqlcipher/fts5/Fts5/xoshiro_); expose codec header API; upstream comments and literals unchanged",
+  "files": {
+    "sqlite3.c": "bd4d50b0f032e2d49561ce54069568b58b85dfd89955b5d2a1bc2a71d26ba8ec",
+    "include/sqlite3.h": "c27d85d448ce548ba80bea9672c2ec1a635a024a91ea239152fdd9cc5fdab502",
+    "LICENSE.txt": "2a2826f6acf46fa650730cf42cbb22a642be33a7ef119c9c4f4bf6daf3bef48e",
+    "SQLITE_LICENSE.md": "595e823c2ada6c839679e693bee1f4d7f88e2d34ac99a913ae41e3d43fb10c7d"
+  }
+}

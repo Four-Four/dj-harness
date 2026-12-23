@@ -1,0 +1,129 @@
+import Foundation
+
+// One independent voice on the sampler channel. Precompute absolute frame boundaries from
+// the passage origin, including fractional starts, so repeats never drift.
+final class SampleSequence {
+  // Interpolate between source frames for pitched hits. When pitching up,
+  // attenuate frequencies that would fold back into the output. Build the
+  // phase tables during preparation, never on a trigger.
+  private struct Kernel {
+    static let width = 32
+    static let phases = 256
+    let taps: [Float]
+
+    init(rate: Double) {
+      let cutoff = min(1, 0.92/rate)
+      var table = [Float]()
+      for phase in 0..<Self.phases {
+        let start = table.count
+        var sum: Float = 0
+        for i in 0..<Self.width {
+          let x = Double(i-15)-Double(phase)/Double(Self.phases)
+          let angle = Double.pi*x*cutoff
+          let sinc = angle == 0 ? 1 : sin(angle)/angle
+          let window = 0.5+0.5*cos(Double.pi*x/16)
+          let value = Float(sinc*window)
+          table.append(value)
+          sum += value
+        }
+        for i in start..<table.count { table[i] /= sum }
+      }
+      taps = table
+    }
+
+    func read(_ audio: [SIMD2<Float>], position: Double) -> SIMD2<Float> {
+      let index = Int(position)
+      let offset = Self.width * Int((position-Double(index))*Double(Self.phases))
+      var result = SIMD2<Float>.zero
+      for i in max(0,15-index)..<min(Self.width,audio.count+15-index) {
+        result += audio[index+i-15]*taps[offset+i]
+      }
+      return result
+    }
+  }
+
+  private struct Event {
+    let first: Int
+    var end: Int
+    let step: Double
+    let number: Int
+    let gain: Float
+    let kernel: Int
+  }
+  private let audio: RadioSample
+  private let pattern: SamplePattern
+  private let framesPerBeat: Double
+  private let origin: Double
+  private let span: Double
+  private let events: [Event]
+  private let kernels: [Kernel]
+  private var cursor = -1
+  private let masks: [UInt16]
+
+  init(_ audio: RadioSample, pattern: SamplePattern, start: Int, end: Int, beat: Double) throws {
+    try pattern.validate(length:end-start)
+    self.audio = audio
+    self.pattern = pattern
+    let framesPerBeat = beat*MixDeck.hz
+    self.framesPerBeat = framesPerBeat
+    origin = Double(start)
+    span = pattern.repeat_beats ?? Double(end-start)
+    let last = Int((Double(end)*framesPerBeat).rounded())
+    let steps = pattern.steps
+    let pitches = Set(steps.map(pattern.pitch)).subtracting([0]).sorted()
+    kernels = pitches.map { Kernel(rate:pow(2,Double($0)/12)) }
+    let triggers = steps.map { h in
+      (time:pattern.time(h),rate:pow(2,Double(pattern.pitch(h))/12),kernel:pitches.firstIndex(of:pattern.pitch(h)) ?? -1)
+    }
+    var result = [Event](), patterns = [UInt16]()
+    let cycles = Int(ceil(Double(end-start)/span))
+    for cycle in 0..<cycles {
+      var dots: UInt16 = 0
+      for (i,h) in steps.enumerated() where h.plays(cycle) {
+        let beat = triggers[i].time
+        let position = origin + Double(cycle)*span + beat
+        let first = Int((position*framesPerBeat).rounded())
+        guard first < last else { break }
+        let rate = triggers[i].rate
+        let limit = first + Int(ceil(Double(audio.frames.count)/rate))
+        let gate = h.gate.map { Int(((position+$0)*framesPerBeat).rounded()) } ?? last
+        if !result.isEmpty, result[result.count-1].end > first { result[result.count-1].end = first }
+        result.append(Event(first:first,end:min(last,limit,gate),step:h.reverse == true ? -rate : rate,
+                            number:i,gain:h.velocity ?? 1,kernel:triggers[i].kernel))
+        dots |= 1 << min(15,Int(beat/span*16))
+      }
+      patterns.append(dots)
+    }
+    masks = patterns
+    events = result
+  }
+
+  func sample(_ frame: Int) -> SIMD2<Float> {
+    if cursor+1 < events.count, events[cursor+1].first <= frame { cursor += 1 }
+    guard cursor >= 0 else { return .zero }
+    let h = events[cursor]
+    guard frame < h.end else { return .zero }
+    let age = frame-h.first
+    let offset = Double(age)*h.step
+    let last = audio.frames.count-1
+    let position = min(Double(last),max(0,h.step < 0 ? Double(last)+offset : offset))
+    let value = h.kernel < 0 ? audio.frames[Int(position)] : kernels[h.kernel].read(audio.frames,position:position)
+    // Smooth the cut, gate and retrigger without smearing a percussion attack.
+    let level = min(1,Float(age)/24,Float(h.end-1-frame)/96)
+    return value * (h.gain*level)
+  }
+
+  // Called once per block after rendering. Keep very short one-shots visible
+  // even when both edges fell inside a single hardware buffer.
+  func display(from start: Int, through end: Int) -> DeckMonitor.Sample {
+    let event = cursor < 0 ? nil : events[cursor]
+    let active = event.map { $0.end > start && $0.first < end } ?? false
+    let step = event.map { pattern.steps[$0.number] }
+    let pos = max(0,Double(max(start,event?.first ?? start))/framesPerBeat-origin)
+    let fraction = pos.truncatingRemainder(dividingBy:span)/span
+    return .init(name:audio.cut.name,key:audio.cut.key,source:audio.cut.start_seconds,length:audio.cut.seconds,
+                 pattern:masks[min(masks.count-1,Int(pos/span))],cell:min(15,Int(fraction*16)),number:(event?.number ?? -1)+1,
+                 total:pattern.steps.count,repeatBeats:pattern.repeat_beats,playing:active,
+                 pitch:step.map(pattern.pitch) ?? 0,reverse:step?.reverse ?? false,velocity:step?.velocity ?? 1)
+  }
+}

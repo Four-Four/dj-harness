@@ -1,0 +1,4 @@
+# Keep the checked-in dependency byte-identical to its manifest.
+Vendor/SQLCipher/** -text linguist-vendored
+*.icns binary
+*.jpg binary

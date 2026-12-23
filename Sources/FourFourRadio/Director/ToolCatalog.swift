@@ -1,0 +1,177 @@
+import Foundation
+
+extension Director {
+  func tool(_ name: String, _ description: String, _ props: Object, _ required: [String]) -> Object {
+    let schema: Object = [
+      "type": "object", "properties": props, "required": required, "additionalProperties": false,
+    ]
+    if provider == .anthropic {
+      return ["name": name, "description": description, "input_schema": schema]
+    }
+    return [
+      "type": "function", "name": name, "description": description, "parameters": schema,
+      "strict": false,
+    ]
+  }
+
+  func tools(allowed: Set<String>?, includeWeb: Bool, hasMemory: Bool,
+             exploration: LibraryExploration.Options? = nil, playbackAudio: Bool = false, mixPoints: Bool = false,
+             dj: DJTurn? = nil, listener: Bool = true, hasAuditions: Bool = false) -> [Object] {
+    func prop(_ type: String) -> Object { ["type": type] }
+    let metered = dj?.spending != nil
+    let strings: Object = ["type": "array", "items": prop("string"), "maxItems": 32]
+    var filters: Object = [
+      "query": prop("string"), "year_min": prop("integer"), "year_max": prop("integer"),
+      "bpm_min": prop("number"), "bpm_max": prop("number"), "offset": prop("integer"),
+      "limit": ["type": "integer", "minimum": 1, "maximum": 30],
+    ]
+    for field in LibraryField.allCases {
+      filters[field.rawValue] = ["anyOf": [prop("string"), strings]]
+    }
+    let unit: Object = ["type": "number", "minimum": 0, "maximum": 1]
+    // Repeated by four retrieval tools. List the shared dimension names
+    // once in the stable DJ brief, keeping all numeric bounds and filters.
+    let measured: Object = metered ? ["type":"object", "additionalProperties":unit] : [
+      "type": "object", "additionalProperties": false,
+      "properties": Dictionary(uniqueKeysWithValues: LibrarySoundIndex.traits.map { ($0, unit) }),
+    ]
+    filters["sound_min"] = measured
+    filters["sound_max"] = measured
+    var retrieval = filters
+    if dj != nil { retrieval.merge(DJSearchSets.fields) { _, new in new } }
+    var search = retrieval
+    search["include_recent"] = prop("boolean")
+    search["prefer"] = strings
+    search["target_bpm"] = prop("number")
+    search["sound"] = measured
+    search["order_by"] = [
+      "type": "string", "enum": ["relevance", "highest_rated", "least_played", "newest"],
+    ]
+    var connections = filters
+    connections["seed_id"] = prop("string")
+    connections["route"] = ["type": "string", "enum": MusicGraph.Route.allCases.map(\.rawValue)]
+    connections["prefer"] = strings
+    connections["sound"] = measured
+    var browse = filters
+    browse["field"] = ["type": "string", "enum": LibraryField.allCases.map(\.rawValue)]
+    browse["matching"] = prop("string")
+    let maximum = dj == nil ? 4 : DJTurn.maxTracks
+    var choice: Object = [
+      "ids": ["type": "array", "items": prop("string"), "maxItems": maximum] as Object, "reason": prop("string"),
+      "set_plan": ["type": "string", "description": "Your plan for future selections. The listener can read it. An empty string clears it."],
+      "queue_action": ["type": "string", "enum": ["append", "replace"],
+                       "description": "Append after the existing queue or replace upcoming tracks in the order supplied. An active mix always finishes."] as Object,
+      "notebook": prop("string"), "timing": ["type": "string", "enum": ["queued", "now"]],
+      "mix_intents": MixIntent.schema,
+      "handovers": [
+        "type": "array", "maxItems": maximum,
+        "items": ["type": "object", "required": ["id", "style"], "additionalProperties": false,
+          "properties": ["id": prop("string"), "style": ["type": "string", "enum": ["automatic", "cut", "fade"]]] as Object] as Object,
+      ] as Object,
+      "introductions": [
+        "type": "array", "maxItems": 4,
+        "description": "One first-person introduction per ID in play order. Supply why_this_track as a brief off-air musical connection for the presenter. If the text relies on a specific preceding record, set after_id to its ID so a queue change can trigger a rewrite.",
+        "items": ["type": "object", "additionalProperties": false, "required": ["id", "text", "presenter", "guests"],
+                  "properties": RadioLineup.schema.merging([
+                    "id": prop("string"), "text": prop("string"), "why_this_track": prop("string"),
+                    "after_id": prop("string")]) { first, _ in first }] as Object,
+      ] as Object,
+    ]
+    let auditions = dj != nil && canSendClips && (playbackAudio || hasAuditions)
+    if auditions { choice["use_auditions"] = TransitionAudition.useSchema }
+    if let dj {
+      choice.removeValue(forKey: "introductions")
+      if mixPoints { choice["use_passages"] = DeckPassage.use }
+      choice["reason"] = ["type": "string", "description": "Listener chat for this choice. Share the musical idea behind the change when useful, including on refills."]
+      DJTurn.addWorkFields(to: &choice, schedule: dj.canSchedule || metered, metered: metered)
+    }
+    if web && beatportDiscovery {
+      choice["beatport_url"] = ["type": "string",
+        "description": "Optional public Beatport track URL found by web search for a recording missing from the library. Opens in a browser."]
+    }
+    var t = [
+      listTool(retrieval, analysis: dj != nil && hasMemory),
+      tool("preview_transition",
+        "Preview an automatic transition in play order using cached analysis. Try mix_intents for either ID and revise them. This changes nothing. Include final directions in choose_tracks.",
+        ["from": prop("string"), "to": prop("string"), "mix_intents": MixIntent.directions(includingFX:false)], ["from", "to"]),
+      tool(
+        "browse_library",
+        "Look up actual metadata names and eligible track counts, optionally within track filters. field is the column to count. matching searches its names. For example, browse artist within genre Techno. Pages report distinct_values and next_offset. Names alone cannot be queued.",
+        browse, ["field"]),
+      tool(
+        "search_library",
+        "Rank all eligible tracks before paging. query requires every word in the combined metadata. Named field filters match text within that field. Arrays mean OR within a field, separate filters mean AND. prefer is a list of optional metadata phrases. target_bpm and sound are soft targets. sound_min and sound_max require measurements in range. All sound values run from 0 to 1. order_by breaks relevance ties. Missing measurements earn no credit. Results include total_matches, tracks with IDs, and next_offset when more exist. Set include_recent only for a named repeat.",
+        search, []),
+      tool(
+        "explore_connections",
+        "Explore musical neighbours of a known recording. Routes: explore mixes evidence, notebook follows saved directed pairs, related follows credits, tags and artists, sound compares local audio, detour crosses genres. Supports search filters, prefer, sound, offset and limit.",
+        connections, ["seed_id"]),
+      tool(
+        "inspect_tracks",
+        "Compare up to four tracks from search results or the currently playing track. Returns saved recording notes and measured audio characteristics, with 4/4 analysis when available and local samples otherwise.",
+        ["ids": ["type": "array", "items": prop("string"), "minItems": 1, "maxItems": 4]], ["ids"]),
+      tool(
+        "choose_tracks",
+        dj != nil ? "Program up to \(maximum) eligible IDs in order. Use timing now only to start or change tracks immediately on request. Use reason for listener chat. Use reply to keep the queue." :
+        "Choose eligible library or offered queue IDs in play order. Use timing now for an immediate listener request, otherwise queued. An empty list means no match. Give a short reason. Automatic uses the Mac’s mixer. Fade and cut avoid overlap.",
+        choice, dj == nil ? ["ids", "reason", "notebook", "introductions"] : ["ids"]),
+    ]
+    if hasMemory {
+      t.append(
+        tool(
+          "recall_notes",
+          "Search your long-term music notes by words in their key, text, tags or source, or by attached track IDs. An empty search shows recent notes. Only the eligible_tracks results can supply new playable IDs.",
+          ["query": prop("string"), "track_ids": strings, "offset": prop("integer")], []))
+      t.append(
+        tool(
+          "save_note",
+          "Create or replace one durable note under a key of your choice. Replacement updates the entire note. Use descriptive tags and a specific source. Attach known track IDs when useful. The listening and preserve tags give a note priority for its recordings. The play-next tag with two IDs in order saves a directed musical connection.",
+          [
+            "key": prop("string"), "text": prop("string"), "source": prop("string"),
+            "tags": strings, "track_ids": strings,
+          ],
+          ["key", "text", "source"]))
+    }
+    if let dj { t += djTools(filters: filters, memory: hasMemory, schedule: dj.canSchedule || metered,
+                             listener: listener || metered, auditions: auditions, metered: metered, passages: mixPoints) }
+    if listener, dj?.playedSet != nil { t += notebookTools }
+    if let dj, mixPoints {
+      t += passageTools(audio: auditions && playbackAudio, live: dj.deckControl != nil, stems: dj.stems != nil)
+      if dj.stems != nil {
+        t.append(tool("request_stems",
+          "Prepare vocals, drums, bass and instruments locally for known id or ids. Reuse cached parts. check_only reads status without starting work.",
+          ["id":prop("string"),"ids":["type":"array","items":prop("string")] as Object,"check_only":prop("boolean")],[]))
+      }
+    }
+    if auditions && playbackAudio {
+      t.append(auditionTool(mixPoints: mixPoints))
+      if mixPoints {
+        t.append(tool("find_loop_sources",
+          "Find gridded DJ tools and stems near the overlap tempo. Use the outgoing BPM as target_bpm. Results supply IDs for the loop field in audition_transition. The player checks the exact passage during audition.",
+          ["target_bpm": ["type":"number","minimum":40,"maximum":300] as Object,"query":prop("string")],["target_bpm"]))
+      }
+    }
+    if playbackAudio && canSendClips { t.append(listenTool) }
+    if let allowed { t = t.filter { allowed.contains($0["name"] as? String ?? "") } }
+    if let exploration {
+      t += explorationTools(filters: filters, audio: canSendClips && exploration.audioSeconds > 0)
+    }
+    if canSendClips && (playbackAudio || (exploration?.audioSeconds ?? 0) > 0) {
+      t = AudioComparison.Batch.reportingTools(t)
+    }
+    if access == .account && provider == .openAI {
+      t = [
+        [
+          "type": "namespace", "name": "radio",
+          "description": "Search the listener's music library and program the station.", "tools": t,
+        ]
+      ]
+    }
+    if includeWeb { t.append(webSearchTool) }
+    return t
+  }
+  var webSearchTool: Object {
+    provider == .openAI ? ["type": "web_search"]
+      : ["type": "web_search_20250305", "name": "web_search", "max_uses": 2]
+  }
+}

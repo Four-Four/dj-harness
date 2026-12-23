@@ -1,0 +1,13 @@
+DJ Harness
+Copyright (c) 2026 Robert J Williams
+
+The MIT license in LICENSE applies to the author's DJ Harness code and
+documentation in this distribution.
+
+SQLCipher Community retains its own license. See Vendor/SQLCipher/LICENSE.txt
+and Vendor/SQLCipher/SQLITE_LICENSE.md for SQLCipher and SQLite. The application
+bundle includes copies of both notices in Contents/Resources.
+
+Third-party software, model weights, music and trademarks belong to their
+respective owners. The project does not grant rights to those materials.
+Product names identify compatible software and services.

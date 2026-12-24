@@ -27,6 +27,9 @@ struct DJTurn: Sendable {
     let purpose: String
     let suggestedRequests: Int
 
+    static let review = FollowUp(seconds: 0, purpose:
+      "Review played transitions using saved listening notes and deck cues.")
+
     static let ongoing = FollowUp(seconds: 0, purpose:
       "Check the set first. When it is ready, explore overlooked parts of the collection and research musical connections for future sets.")
 

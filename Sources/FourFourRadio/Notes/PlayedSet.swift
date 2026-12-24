@@ -11,6 +11,7 @@ struct PlayedSet: Codable, Identifiable, Sendable {
     let artist: String
     let source: Double
     var playID: UUID?
+    var trackID: String?
     var layer = false
     var stem: String?
     var loop: Int?
@@ -72,7 +73,7 @@ struct SetCapture {
       let arrival = next.flatMap { $0.0 == song.title && $0.1 == song.artist ? $0 : nil }
       let deck = decks?.lead ?? arrival?.2 ?? head.leadChannel
       batch.cues.append(.init(frame: batch.frames, deck: deck, title: song.title, artist: song.artist,
-        source: head.position, playID: id, bpm: head.bpm ?? song.bpm, key: song.key,
+        source: head.position, playID: id, trackID: song.id, bpm: head.bpm ?? song.bpm, key: song.key,
         mix: arrival?.3 ?? (head.passage ? "passage" : nil)))
       lead = id
       next = nil

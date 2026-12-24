@@ -23,6 +23,11 @@ struct MusicNote: Codable, Identifiable, Sendable {
     trackIDs.count == 2 && tags.contains { $0.lowercased() == "play-next" }
   }
 
+  static func pairKey(_ from: String, _ to: String) -> String {
+    let digest = SHA256.hash(data: Data((from + "\u{0}" + to).utf8)).prefix(10)
+    return "Pair · " + digest.map { String(format: "%02x", $0) }.joined()
+  }
+
   var isListeningPriority: Bool {
     tags.contains { tag in
       let value = tag.lowercased()
@@ -45,8 +50,10 @@ struct PlaybackNotes: Sendable {
     if !notes.isEmpty {
       context["recording_notes"] = notes.map { note -> Object in
         guard compact else { return note.json }
-        return ["key": note.key, "track_ids": note.trackIDs, "excerpt": String(note.text.prefix(220)),
-                "source": String(note.source.prefix(145))]
+        var row: Object = ["key": note.key, "track_ids": note.trackIDs, "excerpt": String(note.text.prefix(220)),
+                           "source": String(note.source.prefix(145))]
+        if note.tags.contains("set-review") { row["tags"] = note.tags }
+        return row
       }
     }
     if !pairs.isEmpty {
@@ -134,7 +141,21 @@ final class MusicMemory {
       SELECT json_object('from',src,'to',dst,'plays',plays,'style',style,'last_finish_seconds',round(finish,1))
       FROM played_mixes_v1 WHERE src=? \(filter) ORDER BY updated DESC LIMIT 4
       """, [from] + (to.map { [$0] } ?? []))
-    return matches.compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? Object }
+    return try matches.compactMap { raw -> Object? in
+      guard var row = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? Object,
+            let target = row["to"] as? String else { return nil }
+      // Include the warning before the DJ chooses the record, even when the
+      // original recommendation is still one of the highest ranked matches.
+      if let review = try rows("""
+        SELECT n.payload FROM track_notes a JOIN track_notes b ON a.key=b.key JOIN notes n ON n.key=a.key
+        WHERE a.track=? AND b.track=? AND n.key GLOB 'Review · *'
+        ORDER BY n.updated DESC
+        """, [from,target]).lazy.compactMap({ try? JSONDecoder().decode(MusicNote.self, from: Data($0.utf8)) })
+        .first(where: { $0.tags.contains("set-review") && $0.trackIDs.starts(with: [from,target]) }) {
+        row["set_review"] = ["kind":review.tags.last ?? "note","excerpt":String(review.text.prefix(220))]
+      }
+      return row
+    }
   }
 
   // Separate from searchable music notes. Playback can read the guide, but
@@ -343,24 +364,26 @@ final class MusicMemory {
       )
     }
     let note = MusicNote(key: key, text: text, source: source, tags: tags, trackIDs: ids)
-    let payload = String(decoding: try JSONEncoder().encode(note), as: UTF8.self)
-    let searchable = librarySearchText(([key, text, source] + tags).joined(separator: " "))
     var sequence: Int64?
-    try transaction {
-      try rows(
-        """
-        INSERT INTO notes(key,payload,searchable,updated) VALUES(?,?,?,?)
-        ON CONFLICT(key) DO UPDATE SET payload=excluded.payload, searchable=excluded.searchable, updated=excluded.updated
-        """, [key, payload, searchable, String(Date().timeIntervalSince1970)])
-      try rows("DELETE FROM track_notes WHERE key = ?", [key])
-      for id in Set(ids) { try rows("INSERT INTO track_notes(key,track) VALUES(?,?)", [key, id]) }
-      if analysis {
-        try rows("INSERT OR REPLACE INTO analysis_changes_v1(key) VALUES(?)", [key])
-        sequence = sqlite3_last_insert_rowid(db)
-      }
-    }
+    try transaction { sequence = try write(note, analysis: analysis) }
     if let sequence { ownChanges.insert(sequence) }
     return key
+  }
+
+  // Caller owns the transaction. A set review commits the notes and the
+  // corresponding playback checkpoints together, including deliberate skips.
+  private func write(_ note: MusicNote, analysis: Bool) throws -> Int64? {
+    let payload = String(decoding: try JSONEncoder().encode(note), as: UTF8.self)
+    let searchable = librarySearchText(([note.key, note.text, note.source] + note.tags).joined(separator: " "))
+    try rows("""
+      INSERT INTO notes(key,payload,searchable,updated) VALUES(?,?,?,?)
+      ON CONFLICT(key) DO UPDATE SET payload=excluded.payload, searchable=excluded.searchable, updated=excluded.updated
+      """, [note.key, payload, searchable, String(Date().timeIntervalSince1970)])
+    try rows("DELETE FROM track_notes WHERE key = ?", [note.key])
+    for id in Set(note.trackIDs) { try rows("INSERT INTO track_notes(key,track) VALUES(?,?)", [note.key, id]) }
+    guard analysis else { return nil }
+    try rows("INSERT OR REPLACE INTO analysis_changes_v1(key) VALUES(?)", [note.key])
+    return sqlite3_last_insert_rowid(db)
   }
 
   // Automatic playback context has different budgets from a notebook page.
@@ -389,7 +412,13 @@ final class MusicMemory {
       }
       return !note.isPairing
     }
-    let ranked = observations.filter(\.isListeningPriority) + observations.filter { !$0.isListeningPriority }
+    // Keep a warning or an alternate arrangement beside the proposed handoff.
+    let relevant = observations.filter { note in
+      scope == .queue && note.tags.contains("set-review") &&
+        zip(tracks, tracks.dropFirst()).contains { Array(note.trackIDs.prefix(2)) == [$0, $1] }
+    }
+    let other = observations.filter { note in !relevant.contains { $0.key == note.key } }
+    let ranked = relevant + other.filter(\.isListeningPriority) + other.filter { !$0.isListeningPriority }
     let byTrack = ids.map { id in Array(ranked.lazy.filter { $0.trackIDs.contains(id) }.prefix(2)) }
 
     var result = PlaybackNotes()
@@ -476,5 +505,82 @@ final class MusicMemory {
   private func failure() -> PlayerIssue {
     PlayerIssue(
       "Music memory: " + (sqlite3_errmsg(db).map { String(cString: $0) } ?? "database unavailable"))
+  }
+}
+
+extension MusicMemory {
+  // The existing handover table goes back further than the cue archive.
+  // Rehearsals alone cannot create a candidate. A later performance reopens
+  // only its own direction. Never use the global, mutable notebook timestamp.
+  func reviewCandidates() throws -> [SetReview.Mix] {
+    guard try !rows("SELECT 1 FROM sqlite_master WHERE type='table' AND name='played_mixes_v1'").isEmpty
+    else { return [] }
+    try rows("""
+      CREATE TABLE IF NOT EXISTS reviewed_mixes_v1 (
+        src TEXT, dst TEXT, plays INTEGER NOT NULL, decision TEXT NOT NULL, PRIMARY KEY(src,dst))
+      """)
+    return try rows("""
+      SELECT json_object('from',m.src,'to',m.dst,'plays',m.plays,'style',m.style,'finish',m.finish,'time',m.updated)
+      FROM played_mixes_v1 m LEFT JOIN reviewed_mixes_v1 r ON r.src=m.src AND r.dst=m.dst
+      WHERE m.plays > coalesce(r.plays,0) AND EXISTS (
+        SELECT 1 FROM track_notes a JOIN track_notes b ON a.key=b.key
+        JOIN notes n ON n.key=a.key, json_each(n.payload,'$.tags') tag
+        WHERE a.track=m.src AND b.track=m.dst AND tag.value IN ('listening','audition','listener-feedback','listener feedback')
+          AND NOT EXISTS (SELECT 1 FROM json_each(n.payload,'$.tags') WHERE value IN ('set-review','play-next'))
+          AND (NOT EXISTS (SELECT 1 FROM json_each(n.payload,'$.tags') WHERE value='audition')
+            OR json_extract(n.payload,'$.source') GLOB 'DJ excerpt · Passage rehearsal *'
+            OR json_extract(n.payload,'$.source') GLOB 'DJ excerpt · Four-deck rehearsal *'
+            OR (json_extract(n.payload,'$.track_ids[0]')=m.src AND json_extract(n.payload,'$.track_ids[1]')=m.dst)))
+      ORDER BY m.updated DESC, m.src, m.dst
+      """).map { try JSONDecoder().decode(SetReview.Mix.self, from: Data($0.utf8)) }
+  }
+
+  func jointNotes(_ mix: SetReview.Mix) throws -> [MusicNote] {
+    try rows("""
+      SELECT n.payload FROM track_notes a JOIN track_notes b ON a.key=b.key JOIN notes n ON n.key=a.key
+      WHERE a.track=? AND b.track=? ORDER BY abs(n.updated-?) ASC, n.key
+      """, [mix.from, mix.to, String(mix.time)]).map {
+        try JSONDecoder().decode(MusicNote.self, from: Data($0.utf8))
+      }
+  }
+
+  func commitReview(_ decisions: [SetReview.Decision]) throws -> SetReview.Result {
+    try prepareExploration()
+    var result = SetReview.Result()
+    try transaction {
+      for decision in decisions {
+        try Task.checkCancellation()
+        let mix = decision.mix
+        let ids = [mix.from, mix.to]
+        // Another window may have reviewed, replayed or annotated this pair
+        // during inference. Preserve the newer version and every existing pair.
+        guard try rows("""
+          SELECT 1 FROM played_mixes_v1 m LEFT JOIN reviewed_mixes_v1 r ON m.src=r.src AND m.dst=r.dst
+          WHERE m.src=? AND m.dst=? AND m.plays=? AND m.plays>coalesce(r.plays,0)
+          """, ids + [String(mix.plays)]).first != nil else { continue }
+        if var note = decision.note {
+          let existing = try jointNotes(mix)
+          guard let evidence = decision.evidence, existing.contains(where: {
+            $0.key == evidence.key && $0.text == evidence.text && $0.trackIDs == evidence.trackIDs &&
+              $0.source == evidence.source && $0.tags == evidence.tags
+          }) else { continue }
+          if note.isPairing, existing.contains(where: { $0.isPairing && $0.trackIDs == ids }) {
+            note = MusicNote(key: decision.noteKey, text: note.text, source: note.source,
+                             tags: ["set-review","technique"], trackIDs: ids)
+          }
+          // Keys are also available to save_note. Do not overwrite unrelated
+          // user or model data even if a key was already in use.
+          if try rows("SELECT 1 FROM notes WHERE key=?", [note.key]).isEmpty {
+            _ = try write(note, analysis: true)
+            result.saved.append(note)
+          }
+        }
+        try rows("INSERT OR REPLACE INTO reviewed_mixes_v1(src,dst,plays,decision) VALUES(?,?,?,?)",
+                 ids + [String(mix.plays), decision.kind.rawValue])
+        result.checked += 1
+      }
+      try Task.checkCancellation()
+    }
+    return result
   }
 }

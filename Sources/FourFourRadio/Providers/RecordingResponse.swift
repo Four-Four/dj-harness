@@ -4,7 +4,8 @@ extension Director {
   /// A description batch has one input and one textual result. Keep it separate
   /// from the interactive DJ request, which can issue and resume tool calls.
   func recordingResponse(prompt: String, input: String, effort: DescriptionEffort = .automatic,
-                         audio: [Object] = [], received: ((Object) throws -> Void)? = nil) async throws -> String {
+                         audio: [Object] = [], researchBudget: DJResearchBudget? = nil,
+                         spending: DJSpending? = nil, received: ((Object) throws -> Void)? = nil) async throws -> String {
     var messages: [Object] = [["role": "user", "content": input]]
     if !audio.isEmpty {
       guard canSendClips else { throw PlayerIssue(AudioComparison.requirement) }
@@ -13,7 +14,8 @@ extension Director {
     if effort != .automatic && !DescriptionEffort.choices(provider: provider, model: model).contains(effort) {
       throw PlayerIssue("Choose a supported reasoning effort for \(model).")
     }
-    for _ in 0..<5 {
+    let reviewing = spending != nil || researchBudget != nil
+    for _ in 0..<(reviewing ? 1 : 5) {
       try Task.checkCancellation()
       var body: Object = ["model": model]
       switch provider {
@@ -28,7 +30,8 @@ extension Director {
         body["messages"] = messages
         body["max_tokens"] = 4096
       }
-      let result = try await request(body, received: received)
+      let result = try await request(body, researchBudget: researchBudget, spending: spending,
+                                     review: reviewing, received: received)
       let blocks: [Object]
       switch provider {
       case .openAI:

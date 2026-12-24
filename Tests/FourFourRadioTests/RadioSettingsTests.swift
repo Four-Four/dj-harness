@@ -1,5 +1,4 @@
 import AppKit
-import AVFoundation
 import Testing
 
 @testable import FourFourRadio
@@ -165,5 +164,81 @@ struct RadioSettingsTests {
       station.setPlaybackClipSeconds(30)
       #expect(station.playbackClipSeconds == (mode == .apiKey ? 30 : 0))
     }
+  }
+}
+
+extension RadioSettingsTests {
+  @Test @MainActor func resyncReadsTheSelectedExportWithoutResettingPlayback() async throws {
+    _ = NSApplication.shared
+    let suite = "radio-resync-" + UUID().uuidString
+    let prefs = try #require(UserDefaults(suiteName: suite))
+    let fixture = PassageTests()
+    let xml = fixture.root.appendingPathComponent("rekordbox.xml")
+    let memory = MusicMemory.location(for: xml)
+    defer {
+      prefs.removePersistentDomain(forName: suite)
+      try? FileManager.default.removeItem(at: fixture.root)
+      try? FileManager.default.removeItem(at: memory)
+      try? FileManager.default.removeItem(at: RadioAnalysisCache.forLibrary(memory.deletingPathExtension().lastPathComponent).directory)
+    }
+    let files = try (1...3).map { i -> URL in
+      try fixture.tone("track\(i)", Double(120 * i)).url
+    }
+    func export(_ count: Int) throws {
+      let tracks = files.prefix(count).enumerated().map { index, file in
+        """
+        <TRACK TrackID="\(index)" Name="Record \(index)" TotalTime="22" AverageBpm="120" Location="\(file.absoluteString)">
+          <TEMPO Inizio="0" Bpm="120" Battito="1"/>
+        </TRACK>
+        """
+      }
+      let data = "<DJ_PLAYLISTS><COLLECTION>" + tracks.joined() + "</COLLECTION></DJ_PLAYLISTS>"
+      try data.write(to: xml, atomically: true, encoding: .utf8)
+    }
+    try export(2)
+    prefs.set(xml.path, forKey: "database")
+    let output = RouteFixture([RouteFixture.local]).output()
+    defer { output.setPlaying(false) }
+    let station = Station(defaults: prefs, output: output)
+    try await fixture.waitFor { station.catalog.graph.count == 2 }
+    station.lines = [ChatLine(listener: true, text: "Keep this set")]
+    station.researchBudget.stop()
+    output.enqueue(station.catalog.songs, replace: true, start: true)
+    try await fixture.waitFor { station.audio.playing && station.audio.upcoming.count == 1 }
+    let play = try #require(station.audio.head.playID)
+    let position = station.audio.head.position
+    let windows = RadioWindows()
+    let window = windows.settings(for: station, pane: .library)
+    defer { window.close() }
+    window.alphaValue = 0
+    window.setContentSize(RadioSettingsWindow.minimum)
+    window.orderBack(nil)
+    try await Task.sleep(for: .milliseconds(150))
+    let content = try #require(window.contentView)
+    content.layoutSubtreeIfNeeded()
+    func buttons(_ view: NSView) -> [NSButton] {
+      if let button = view as? NSButton { return [button] }
+      return view.subviews.flatMap(buttons)
+    }
+    // The first action just below the source selector must be visible without scrolling.
+    // SwiftUI draws these NSButton titles separately from their AppKit cells.
+    let control = buttons(content).filter { !($0 is NSPopUpButton) && !$0.isHiddenOrHasHiddenAncestor }
+      .max { $0.accessibilityFrame().midY < $1.accessibilityFrame().midY }
+    let button = try #require(control)
+    let bounds = button.accessibilityFrame()
+    #expect(window.frame.contains(bounds))
+    try export(3)
+    button.performClick(nil)
+    try await fixture.waitFor { !station.indexing && station.catalog.graph.count == 3 }
+    #expect(station.catalog.byID["2"]?.title == "Record 2")
+    #expect(station.libraryStatus.contains("Updated"))
+    try "invalid".write(to: xml, atomically: true, encoding: .utf8)
+    station.resyncLibrary()
+    try await fixture.waitFor { !station.indexing }
+    #expect(station.libraryStatus.contains("Keeping the previous library"))
+    #expect(station.catalog.songs.count == 3 && station.catalog.memoryURL == memory)
+    #expect(station.lines.first?.text == "Keep this set" && station.researchBudget.disabled)
+    #expect(station.audio.playing && station.audio.head.playID == play)
+    #expect(station.audio.head.position > position && station.audio.upcoming.map(\.id) == ["1"])
   }
 }

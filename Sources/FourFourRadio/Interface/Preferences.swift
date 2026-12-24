@@ -106,6 +106,8 @@ struct MixPreferenceControls: View {
 struct Preferences: View {
   let station: Station
   @State private var libraryStatus = ""
+  @State private var readingLibrary = false
+  @State private var analysingLibrary = false
   @AppStorage(RadioAppearance.key) private var appearance = RadioAppearance.auto
   @Environment(\.colorScheme) private var scheme
   @ObservedObject var settingsWindow: RadioSettingsWindow
@@ -514,9 +516,22 @@ struct Preferences: View {
           Button("Open an audio folder…") { station.chooseSource(folder: true) }
         }.fixedSize()
       }
-      if (station.usingFolder ? station.musicFolderLocation : station.databaseLocation) != nil {
+      HStack(spacing: 12) {
+        if readingLibrary { ProgressView().controlSize(.small) }
         Text(libraryStatus).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
           .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 0)
+        Button(action: station.resyncLibrary) {
+          Label(station.usingFolder ? "Rescan folder" : "Re-sync rekordbox",
+                systemImage: "arrow.triangle.2.circlepath")
+        }
+        .labelStyle(.titleAndIcon)
+        .accessibilityIdentifier("resync-library")
+        .fixedSize()
+        .disabled(readingLibrary || analysingLibrary ||
+                  (station.usingFolder ? station.musicFolderLocation : station.databaseLocation) == nil)
+        .help(analysingLibrary ? "Wait for library analysis to finish." :
+          "Reload the selected source without interrupting playback or changing the queue.")
       }
       Divider()
       if station.usingFolder {
@@ -524,7 +539,7 @@ struct Preferences: View {
       } else {
         locationRow(LibraryReader.sourceLabel, station.databaseLocation) { station.chooseSource(folder: false) }
         if station.databaseLocation?.pathExtension.lowercased() == "xml" {
-          Text("Choose a new export here after you change the collection.")
+          Text("Export changes to the same XML file, then click Re-sync rekordbox. Use Choose… for a different file.")
             .font(.caption).foregroundStyle(.secondary)
         } else {
           HStack {
@@ -754,6 +769,8 @@ struct Preferences: View {
         if station.waitingForAirPlay { station.checkAirPlaySelection() }
       }
       .onReceive(station.$libraryStatus.removeDuplicates()) { libraryStatus = $0 }
+      .onReceive(station.$indexing.removeDuplicates()) { readingLibrary = $0 }
+      .onReceive(station.$connectionProgress.map { $0 != nil }.removeDuplicates()) { analysingLibrary = $0 }
       .tint(RadioPalette(scheme: scheme).accent)
       .onAppear {
         refreshOutputs()

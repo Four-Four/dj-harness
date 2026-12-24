@@ -128,7 +128,7 @@ import Foundation
   // Reserve before dispatch, including on retries. The provider reports actual
   // token counts only afterwards. Never refund an ambiguous network failure.
   func reserve(inputBytes: Int, audioSeconds: Int, web: Bool, provider: Provider,
-               model: String) throws -> (id: UUID, outputLimit: Int) {
+               model: String, review: Bool = false) throws -> (id: UUID, outputLimit: Int) {
     try Task.checkCancellation()
     refresh()
     let tokens = max(1, inputBytes / 3 + 20 * audioSeconds)
@@ -136,11 +136,14 @@ import Foundation
     else { throw Exhausted() }
     let input = Double(tokens) * rate.input * 1.25 / 1_000_000 + (web ? 0.01 : 0)
     let output = rate.output / 1_000_000
-    let maximum = Int(min(8192, max(0, (available - input) / output)))
-    guard maximum >= 512 else {
+    // Optional reviews leave credit for the decks. Declining one must not
+    // pause playback requests that would still fit the remaining balance.
+    let keep = review ? min(0.25, (policy.limit ?? 0) * 0.3) : 0
+    let maximum = Int(min(review ? 3072 : 8192, max(0, (available - input - keep) / output)))
+    guard maximum >= (review ? 1536 : 512) else {
       // A very large context can fail even with an empty ledger. A fresh,
       // smaller listener request is still possible in that case.
-      if !entries.isEmpty && finishSoon { paused = true }
+      if !review && !entries.isEmpty && finishSoon { paused = true }
       throw Exhausted()
     }
     let id = UUID()

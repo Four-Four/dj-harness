@@ -28,6 +28,8 @@ struct DJActivityPanel: View {
       Divider()
       ScrollView {
         VStack(alignment: .leading, spacing: 16) {
+          ReviewControls(queue: station.reviews, station: station,
+                         enabled: spending.policy != .local && !budget.disabled, accent: palette.accent)
           if !plan.isEmpty {
             VStack(alignment: .leading, spacing: 7) {
               Button { fullPlan.toggle() } label: {
@@ -131,6 +133,7 @@ private struct DJWorkRow: View {
   private var icon: String {
     switch item.kind {
     case .research: "magnifyingglass"
+    case .review: "music.note.list"
     case .listener: "bubble.left"
     case .refill: "music.note.list"
     }
@@ -185,5 +188,37 @@ private struct DJWorkRow: View {
           .help(item.usageHelp)
       }
     }.fixedSize(horizontal: false, vertical: true)
+  }
+}
+
+private struct ReviewControls: View {
+  @ObservedObject var queue: SetReviewQueue
+  let station: Station
+  let enabled: Bool
+  let accent: Color
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        Label("Set reviews", systemImage: "clock.arrow.circlepath").fontWeight(.semibold)
+        Spacer()
+        if queue.active {
+          Button("Pause") { queue.stop(station) }.buttonStyle(.plain).foregroundStyle(accent)
+        } else {
+          Button("Review past sets") { queue.startHistory(station) }
+            .buttonStyle(.plain).foregroundStyle(accent).disabled(!enabled || queue.pending == 0)
+        }
+      }
+      Toggle("Review new mixes automatically", isOn: $queue.automatic)
+        .toggleStyle(.switch).controlSize(.small)
+        .onChange(of: queue.automatic) { _, on in if !on && queue.reviewingRecent { queue.stop(station) } }
+      Group {
+        if queue.pending > 0 {
+          Text("\(queue.pending) pending · \(queue.batches) \(queue.batches == 1 ? "request" : "requests") to review all")
+        } else if queue.status.isEmpty { Text("No transitions with new listening evidence") }
+        if !enabled { Text("Enable model research to review sets.") }
+        else if !queue.status.isEmpty { Text(verbatim: queue.status) }
+      }.foregroundStyle(.secondary).font(.caption).fixedSize(horizontal: false, vertical: true)
+    }.help("Uses your research budget. Reviews up to eight transitions per request using saved notes and deck cues. No audio is uploaded.")
   }
 }

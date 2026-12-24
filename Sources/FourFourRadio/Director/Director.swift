@@ -240,7 +240,7 @@ struct Director {
     if memory != nil {
       brief += """
 
-      recording_notes include listening observations, catalogue notes and listener feedback. Check the attached IDs, exact version and source. Clip times are approximate. Use local measurements for tempo and timing. pairing_suggestions are optional, in the direction shown. IDs mentioned in either field do not grant playback eligibility. Use inspect_tracks for a closer look or recall_notes for more. Each automatic note appears once per conversation.
+      recording_notes include listening observations, catalogue notes and listener feedback. Check the attached IDs, exact version and source. Clip times are approximate. Use local measurements for tempo and timing. Set-review notes are retrospective. Check cautions and alternate arrangements for the first two IDs in order. Other IDs are supporting records. Rehearse when uncertain. pairing_suggestions are optional, in the direction shown. IDs mentioned in either field do not grant playback eligibility. Use inspect_tracks for a closer look or recall_notes for more. Each automatic note appears once per conversation.
       """
     }
     var suppliedNotes = Set<String>()

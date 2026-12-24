@@ -2,7 +2,7 @@ import Foundation
 
 extension Director {
   func request(_ body: Object, researchBudget: DJResearchBudget? = nil, spending: DJSpending? = nil,
-               audioSeconds: Int = 0, received: ((Object) throws -> Void)? = nil) async throws -> Object {
+               audioSeconds: Int = 0, review: Bool = false, received: ((Object) throws -> Void)? = nil) async throws -> Object {
     try Task.checkCancellation()
     // Reject unsupported audio at the transport boundary.
     if !canSendClips, let inputs = body["input"] as? [Object], inputs.contains(where: { item in
@@ -29,7 +29,7 @@ extension Director {
       // PCM is exactly 64,000 base64 bytes per second. Price it by time.
       let bytes = max(0, (req.httpBody?.count ?? 0) - audioSeconds * 64000)
       let hold = try await spending.reserve(inputBytes: bytes, audioSeconds: audioSeconds,
-        web: web, provider: provider, model: model)
+        web: web && !review, provider: provider, model: model, review: review)
       reservation = hold.id
       var limited = body
       limited[provider == .openAI ? "max_output_tokens" : "max_tokens"] = hold.outputLimit

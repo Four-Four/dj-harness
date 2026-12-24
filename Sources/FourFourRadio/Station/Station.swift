@@ -36,6 +36,7 @@ private struct Journal: Codable {
   @Published private(set) var setPlan = ""
   private var lastRefill: UUID?
   let work: DJWorkLog
+  let reviews: SetReviewQueue
   private lazy var stemJobs = makeStemJobs()
 
   private func makeStemJobs() -> RadioStems? {
@@ -163,6 +164,7 @@ private struct Journal: Codable {
     defaults = d
     analysisSettings = AnalysisSettings(defaults: d)
     work = DJWorkLog(d)
+    reviews = SetReviewQueue(d)
     setArchive = SetArchive(d)
     spending = DJSpending(d)
     mixPreferences = MixPreferences(d)
@@ -419,10 +421,20 @@ private struct Journal: Codable {
     refresh()
   }
   func useRekordbox() {
+    if !usingFolder { resyncLibrary(); return }
     defaults.set(false, forKey: "folderMode")
     refresh()
   }
+  // Reading the selected source again must leave the live decks, queue,
+  // research permissions and conversation alone.
+  func resyncLibrary() {
+    guard !indexing, connectionTask == nil else { return }
+    indexTask?.cancel()
+    readLibrary(resync: true)
+  }
+
   func refresh() {
+    reviews.stop(self, reset: true)
     analysisSettings.direction = ""
     localRoute = nil
     indexTask?.cancel()
@@ -444,13 +456,17 @@ private struct Journal: Codable {
     stagedIDs = []
     unplayable = []
     output.enqueue([], replace: true)
-    let folder = defaults.bool(forKey: "folderMode")
-    usingFolder = folder
-    let source = folder ? sources.url(for: "musicFolder") : databaseLocation
-    let cloud = cloudLocation
+    usingFolder = defaults.bool(forKey: "folderMode")
     catalog = Catalog([])
     djSearches = DJSearchSets()
     indexing = false
+    readLibrary(resync: false)
+  }
+
+  private func readLibrary(resync: Bool) {
+    let folder = usingFolder
+    let source = folder ? musicFolderLocation : databaseLocation
+    let cloud = cloudLocation
     guard let source else {
       libraryStatus = "Choose a music folder or \(LibraryReader.sourceLabel) in Settings → Music source."
       return
@@ -460,6 +476,7 @@ private struct Journal: Codable {
     let token = UUID()
     indexVersion = token
     indexTask = Task {
+      defer { if token == indexVersion { indexing = false } }
       let job = Task.detached(priority: .userInitiated) {
         if folder { return try await LibraryReader.folder(source) }
         return try LibraryReader.rekordbox(source, cloud: cloud)
@@ -468,6 +485,28 @@ private struct Journal: Codable {
         let c = try await withTaskCancellationHandler(
           operation: { try await job.value }, onCancel: { job.cancel() })
         guard token == indexVersion, !Task.isCancelled else { return }
+        var summary = "\(c.songs.count.formatted()) playable · \(folder ? source.lastPathComponent : "rekordbox")"
+        if c.unavailable > 0 { summary += " · \(c.unavailable.formatted()) unavailable" }
+        if resync {
+          guard !c.songs.isEmpty else { throw PlayerIssue("No playable tracks found. Check the music location.") }
+          let updated = Task.detached(priority: .utility) {
+            var loaded = c
+            loaded.sound = try LibrarySoundIndex.load(c.songs, cache: c.analysisCache)
+            try Task.checkCancellation()
+            loaded.graph = try ConnectionAnalysis.load(loaded)
+            return loaded
+          }
+          let loaded = try await withTaskCancellationHandler(
+            operation: { try await updated.value }, onCancel: { updated.cancel() })
+          guard token == indexVersion, !Task.isCancelled else { return }
+          catalog = loaded
+          djSearches = DJSearchSets()
+          unplayable.removeAll()
+          updateConnectionStatus(loaded.graph)
+          libraryStatus = summary + " · Updated " + Date().formatted(date: .omitted, time: .standard)
+          reviews.refresh(self)
+          return
+        }
         catalog = c
         var restored = history
         var foundTitles = false
@@ -482,10 +521,7 @@ private struct Journal: Codable {
           history = restored
           persist()
         }
-        indexing = false
-        libraryStatus =
-          "\(c.songs.count.formatted()) playable · \(folder ? source.lastPathComponent : "rekordbox")"
-        if c.unavailable > 0 { libraryStatus += " · \(c.unavailable.formatted()) unavailable" }
+        libraryStatus = summary
         if c.songs.isEmpty {
           libraryStatus +=
             folder
@@ -506,10 +542,10 @@ private struct Journal: Codable {
         guard token == indexVersion, !Task.isCancelled else { return }
         catalog.sound = sound
         await reloadConnections(version: token)
+        if token == indexVersion { reviews.refresh(self) }
       } catch {
         if token == indexVersion && !Task.isCancelled {
-          indexing = false
-          libraryStatus = error.localizedDescription
+          libraryStatus = error.localizedDescription + (resync && !catalog.songs.isEmpty ? " Keeping the previous library." : "")
         }
       }
     }
@@ -532,11 +568,7 @@ private struct Journal: Codable {
          let previous = try? JSONDecoder().decode(ConnectionAnalysis.Checkpoint.self, from: data) {
         connectionReport = .init(previous: previous)
       }
-      connectionStatus = "\(graph.count.formatted()) indexed · \(graph.sampled.formatted()) sampled · \(graph.interpreted.formatted()) reviewed by model"
-      if graph.pairingCount > 0 { connectionStatus += "\n\(graph.pairingCount.formatted()) saved \(graph.pairingCount == 1 ? "pairing" : "pairings")" }
-      if !graph.material.isEmpty {
-        connectionStatus += "\n\(graph.material.count.formatted()) request only · \(graph.pendingDescriptions.formatted()) left to describe"
-      }
+      updateConnectionStatus(graph)
       if totals == nil && snapshot.memoryURL != nil { connectionStatus += " · Usage history unavailable" }
     } catch {
       guard token == indexVersion, !Task.isCancelled else { return }
@@ -549,9 +581,17 @@ private struct Journal: Codable {
     }
   }
 
+  private func updateConnectionStatus(_ graph: MusicGraph) {
+    connectionStatus = "\(graph.count.formatted()) indexed · \(graph.sampled.formatted()) sampled · \(graph.interpreted.formatted()) reviewed by model"
+    if graph.pairingCount > 0 { connectionStatus += "\n\(graph.pairingCount.formatted()) saved \(graph.pairingCount == 1 ? "pairing" : "pairings")" }
+    if !graph.material.isEmpty {
+      connectionStatus += "\n\(graph.material.count.formatted()) request only · \(graph.pendingDescriptions.formatted()) left to describe"
+    }
+  }
+
   func buildConnections(usingModel: Bool, limit: Int, effort: DescriptionEffort = .automatic,
                         comparisonIDs: [String]? = nil, exploration: LibraryExploration.Options? = nil) {
-    guard connectionTask == nil, catalog.graph.count > 0 else { return }
+    guard !indexing, connectionTask == nil, catalog.graph.count > 0 else { return }
     dismissConnectionMenu()
     let director: Director?
     do {
@@ -644,6 +684,7 @@ private struct Journal: Codable {
   }
 
   private func resetResearch() {
+    if reviews.active { reviews.stop(self) }
     scheduled = nil
     caughtUpOn = nil
     previousResearch = nil
@@ -699,6 +740,7 @@ private struct Journal: Codable {
   }
 
   func stopResearch() {
+    reviews.stop(self)
     if activeVisit != nil {
       let refill = lastRefill
       cancelSelection()
@@ -714,6 +756,7 @@ private struct Journal: Codable {
     guard researchBudget.question?.id == id else { return }
     if let count {
       researchBudget.approve(count, for: id)
+      reviews.permissionGranted(self)
     } else {
       stopResearch()
     }
@@ -788,6 +831,7 @@ private struct Journal: Codable {
     plan(replace: true, listenerTurn: true, mac: mac)
   }
   func stopDJ() {
+    reviews.stop(self)
     if activeVisit != nil { stopResearch(); return }
     cancelSelection()
     resetResearch()
@@ -929,10 +973,12 @@ private struct Journal: Codable {
     let researchStopped = researchBudget.disabled
     clearChatAndQueue()
     if researchStopped { researchBudget.stop() }
+    reviews.finishRecent(self)
     persist()
   }
 
   func resetSession() {
+    reviews.stop(self)
     finishNotebook(clear: true)
     recording.stop()
     clearChatAndQueue()
@@ -989,6 +1035,7 @@ private struct Journal: Codable {
     persist()
   }
   private func cancelSelection(preserveResearch: Bool = false) {
+    if reviews.active { reviews.interrupt(self) }
     if preserveResearch, let visit = activeVisit { scheduled = (now(), visit) }
     if !preserveResearch { scheduled = nil }
     activeVisit = nil
@@ -1023,6 +1070,7 @@ private struct Journal: Codable {
     if prior.playing && !display.playing {
       if display.head.song == nil && display.upcoming.isEmpty { finishNotebook() }
       else { setArchive.save() }
+      reviews.finishRecent(self)
     }
     if display.head.song != nil || (state.failedTrack != nil && lastPlayToLoad?.trackID == state.failedTrack) {
       lastPlayToLoad = nil
@@ -1039,8 +1087,16 @@ private struct Journal: Codable {
       if !prior.head.mix.isEmpty, let source = prior.head.song?.id, let target = display.head.song?.id,
          prior.head.incoming?.id == target, let url = catalog.memoryURL {
         let style = prior.head.mix, finish = prior.head.position
-        Task.detached(priority: .utility) {
-          try? MusicMemory(url).recordMix(from: source, to: target, style: style, finish: finish)
+        let directed = automatic
+        Task { [weak self] in
+          do {
+            try await Task.detached(priority: .utility) {
+              try MusicMemory(url).recordMix(from: source, to: target, style: style, finish: finish)
+            }.value
+            guard let self, catalog.memoryURL == url else { return }
+            reviews.played(self, directed: directed)
+            if !audio.playing { reviews.finishRecent(self) }
+          } catch { self?.work.playback("Could not save transition. " + error.localizedDescription) }
         }
       }
     }
@@ -1079,7 +1135,16 @@ private struct Journal: Codable {
       continueResearch(state)
     }
   }
-  private func musicDirector() throws -> Director {
+  func reviewSaved(_ url: URL, graphChanged: Bool) async {
+    memoryRevision &+= 1
+    guard graphChanged else { return }
+    do {
+      let notes = try await Task.detached(priority: .utility) { try MusicMemory(url).connectionNotes() }.value
+      if catalog.memoryURL == url { catalog.graph.apply(notes) }
+    } catch { work.playback("Could not refresh pairings. " + error.localizedDescription) }
+  }
+
+  func musicDirector() throws -> Director {
     if let directorFactory { return try directorFactory() }
     var director = Director(
       provider: provider, model: model, key: access == .apiKey ? credential(provider) : "",
@@ -1122,6 +1187,7 @@ private struct Journal: Codable {
   private func plan(replace: Bool, listenerTurn: Bool = false, visit: DJTurn.FollowUp? = nil,
                     voiceID: String? = nil, mac: Bool = false) {
     guard !working, listenerTurn || !catalog.songs.isEmpty else { return }
+    if reviews.active { reviews.interrupt(self) }
     spending.refresh()
     if !spending.mayStart {
       if listenerTurn { issue = DJSpending.Exhausted().localizedDescription }

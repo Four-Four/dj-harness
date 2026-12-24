@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// One conversation with a local library. The provider chooses the work. Only
@@ -224,11 +223,10 @@ enum LibraryExploration {
           rejected.append(index)
           continue
         }
-        let key = SHA256.hash(data: Data((a + "\u{0}" + b).utf8)).prefix(10)
-          .map { String(format: "%02x", $0) }.joined()
+        let key = MusicNote.pairKey(a, b)
         let label = "\(from.title.prefix(55)) → \(to.title.prefix(55))"
         let credits = "\(from.artist.prefix(120)) · \(from.title.prefix(180)) → \(to.artist.prefix(120)) · \(to.title.prefix(180))"
-        let note: Object = ["key": "Pair · " + key, "track_ids": [a, b], "tags": ["play-next"],
+        let note: Object = ["key": key, "track_ids": [a, b], "tags": ["play-next"],
                             "text": why, "source": "\(director.model.prefix(140)) · " + credits]
         _ = try memory.save(note, known: offered, analysis: true)
         activity.unreportedWrites += 1

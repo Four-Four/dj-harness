@@ -5,7 +5,7 @@ import Foundation
 // payloads, audio and permission balance are deliberately outside this history.
 struct DJWork: Identifiable, Codable {
   enum Kind: String, Codable {
-    case listener = "Listener request", refill = "Queue refill", research = "Research"
+    case listener = "Listener request", refill = "Queue refill", research = "Research", review = "Set review"
   }
   let id: UUID
   let started: Date

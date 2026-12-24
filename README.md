@@ -23,6 +23,16 @@ Read [Privacy and costs](#privacy-and-costs) before connecting a model. A remote
 3. In **Settings → Playback**, check the output device and mix preferences. Start with a request such as “Play warm Detroit house for the next hour. Leave room for long percussion blends.”
 4. Open **DJ Activity** to see the work behind the music. Try a follow-up such as “What else did you consider for the last transition?” The player can continue while the model thinks.
 
+After you change your collection, select **Settings → Music source → Re-sync rekordbox**. If you use XML, export to the same file first. For an audio folder, select **Rescan folder**. Playback and the queue continue during the update.
+
+## Review past sets
+
+In **Activity → Set reviews**, select **Review past sets** to work through the current library, newest first. The counter shows how many transitions have listening reports or listener feedback about both tracks. Each request covers up to eight transitions. **Pause** stops the review. Select **Review past sets** again to continue from the last saved batch. Opening the app only counts the backlog.
+
+**Review new mixes automatically** is on by default. The DJ reviews new transitions after eight handovers or when playback stops or pauses. The review waits for spare time and yields to requests and queue refills. It shares the DJ budget. With request-based access, approve research in chat. Local-only playback sends no requests.
+
+The model gets saved text, track credits and any matching deck, loop and stem cues. Older sets can have a transition log without a cue sheet. Review sends no audio. An audition may differ from the version that played. The model can recommend a track order, save a caution or an arrangement, or skip the item. Existing recommendations stay intact. Activity shows what was saved. A replay makes that direction eligible again.
+
 ## Optional stem separation
 
 The Mac can create four aligned stems with a local installation of Demucs-MLX. The app works without it. For a song such as `Orbit.wav`, you can also provide `Orbit.stems/` alongside the track with vocals.wav, instruments.wav, drums.wav and bass.wav. The folder scanner skips those directories.

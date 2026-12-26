@@ -11,6 +11,7 @@ extension PassageDraft {
     let echo_beats: Double?
     let feedback, decay_seconds: Float?
     let duck: Duck?
+    let stem_moves: [StemMove]?
     let remove_duck: Bool?
   }
 
@@ -22,6 +23,7 @@ extension PassageDraft {
                     "feedback":TransitionFX.regen,"feedback_filter":TransitionFX.sweep] as Object]
     var fields: Object = ["part":integer,"start":integer,"end":integer,"lead_beat":integer,"loop_beats":integer,
       "cue_seconds":number,"advance_ms":number,"remove_move":number,"move":move]
+    fields["stem_moves"] = StemMove.schema
     fields["duck"] = Duck.schema(pair:false)
     fields["remove_duck"] = ["type":"boolean","description":"True to clear this part's sidechain instead of setting duck."]
     fields.merge(TransitionFX.settings) { old,_ in old }
@@ -29,8 +31,25 @@ extension PassageDraft {
       "required":["part"],"properties":fields] as Object]
   }
 
+  static var liveSchema: Object {
+    var schema = editsSchema
+    var item = schema["items"] as? Object ?? [:]
+    let fields = item["properties"] as? Object ?? [:]
+    var live = fields.filter { ["part","end","lead_beat","move","remove_move","stem_moves"].contains($0.key) }
+    if var move = live["move"] as? Object, var controls = move["properties"] as? Object {
+      controls.removeValue(forKey:"feedback")
+      controls.removeValue(forKey:"feedback_filter")
+      move["properties"] = controls
+      live["move"] = move
+    }
+    item["properties"] = live
+    schema["items"] = item
+    schema["maxItems"] = 64
+    return schema
+  }
+
   func edited(_ rows: [Object]) throws -> Self {
-    let fields: Set<String> = ["part","start","end","lead_beat","loop_beats","cue_seconds","advance_ms","remove_move","move","echo_beats","feedback","decay_seconds","duck","remove_duck"]
+    let fields: Set<String> = ["part","start","end","lead_beat","loop_beats","cue_seconds","advance_ms","remove_move","move","echo_beats","feedback","decay_seconds","duck","remove_duck","stem_moves"]
     let controls: Set<String> = ["beat","gain","low","mid","high","filter","echo","reverb","feedback","feedback_filter"]
     guard !rows.isEmpty, rows.allSatisfy({ row in
       guard row.count > 1, fields.isSuperset(of:row.keys), !row.values.contains(where: { $0 is NSNull }) else { return false }
@@ -59,6 +78,7 @@ extension PassageDraft {
       if let v = edit.echo_beats { p.echo_beats = v }
       if let v = edit.feedback { p.feedback = v }
       if let v = edit.decay_seconds { p.decay_seconds = v }
+      if let moves = edit.stem_moves { p.stem_moves = moves.isEmpty ? nil : moves }
       if edit.remove_duck == true { p.duck = nil }
       else if let key = edit.duck { p.duck = key }
       if let beat = edit.remove_move {

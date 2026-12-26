@@ -47,6 +47,16 @@ import Testing
     throw PlayerIssue("Review did not reach the expected state.")
   }
 
+  @Test func presentedMasterNotesUsePlayedOrderEvenWhenIDsAreSorted() throws {
+    defer { clean() }
+    let db = try MusicMemory(url)
+    try db.recordMix(from:"t1",to:"t0",style:"Passage",finish:110)
+    try report(db,["t0","t1"],tags:["listening","audition"],source:"DJ excerpt · Presented master recent · 42s")
+    let batch = try SetReview.prepare(db,catalog:catalog,sets:[])
+    #expect(batch.items.count == 1 && batch.input.contains("Presented master"))
+    #expect(batch.items.first?.mix.from == "t1" && batch.items.first?.mix.to == "t0")
+  }
+
   @Test func historicalCuesRecoverLoopsAndRequireBothExactCredits() throws {
     defer { clean() }
     let db = try fixture()

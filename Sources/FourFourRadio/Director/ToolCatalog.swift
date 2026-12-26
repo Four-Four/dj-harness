@@ -77,7 +77,7 @@ extension Director {
                     "after_id": prop("string")]) { first, _ in first }] as Object,
       ] as Object,
     ]
-    let auditions = dj != nil && canSendClips && (playbackAudio || hasAuditions)
+    let auditions = dj != nil && (mixPoints || hasAuditions || (canSendClips && playbackAudio))
     if auditions { choice["use_auditions"] = TransitionAudition.useSchema }
     if let dj {
       choice.removeValue(forKey: "introductions")
@@ -132,18 +132,20 @@ extension Director {
           ],
           ["key", "text", "source"]))
     }
+    if dj != nil { t.append(regionTool) }
+    if dj != nil && mixPoints { t += [findPassagesTool,comparisonTool] }
     if let dj { t += djTools(filters: filters, memory: hasMemory, schedule: dj.canSchedule || metered,
                              listener: listener || metered, auditions: auditions, metered: metered, passages: mixPoints) }
     if listener, dj?.playedSet != nil { t += notebookTools }
     if let dj, mixPoints {
-      t += passageTools(audio: auditions && playbackAudio, live: dj.deckControl != nil, stems: dj.stems != nil)
+      t += passageTools(audio: canSendClips && auditions && playbackAudio, live: dj.deckControl != nil, stems: dj.stems != nil)
       if dj.stems != nil {
         t.append(tool("request_stems",
           "Prepare vocals, drums, bass and instruments locally for known id or ids. Reuse cached parts. check_only reads status without starting work.",
           ["id":prop("string"),"ids":["type":"array","items":prop("string")] as Object,"check_only":prop("boolean")],[]))
       }
     }
-    if auditions && playbackAudio {
+    if canSendClips && auditions && playbackAudio {
       t.append(auditionTool(mixPoints: mixPoints))
       if mixPoints {
         t.append(tool("find_loop_sources",
@@ -154,6 +156,7 @@ extension Director {
     if playbackAudio && canSendClips { t.append(listenTool) }
     if let allowed { t = t.filter { allowed.contains($0["name"] as? String ?? "") } }
     if let exploration {
+      t += [regionTool,findPassagesTool]
       t += explorationTools(filters: filters, audio: canSendClips && exploration.audioSeconds > 0)
     }
     if canSendClips && (playbackAudio || (exploration?.audioSeconds ?? 0) > 0) {

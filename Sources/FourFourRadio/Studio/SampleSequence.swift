@@ -49,6 +49,7 @@ final class SampleSequence {
     let number: Int
     let gain: Float
     let kernel: Int
+    let version: Int
   }
   private let audio: RadioSample
   private let pattern: SamplePattern
@@ -57,6 +58,7 @@ final class SampleSequence {
   private let span: Double
   private let events: [Event]
   private let kernels: [Kernel]
+  private let versions: [[SIMD2<Float>]]
   private var cursor = -1
   private let masks: [UInt16]
 
@@ -70,11 +72,30 @@ final class SampleSequence {
     span = pattern.repeat_beats ?? Double(end-start)
     let last = Int((Double(end)*framesPerBeat).rounded())
     let steps = pattern.steps
+    let stretches = try pattern.stretches(sourceFrames:audio.frames.count,beat:beat)
     let pitches = Set(steps.map(pattern.pitch)).subtracting([0]).sorted()
     kernels = pitches.map { Kernel(rate:pow(2,Double($0)/12)) }
-    let triggers = steps.map { h in
-      (time:pattern.time(h),rate:pow(2,Double(pattern.pitch(h))/12),kernel:pitches.firstIndex(of:pattern.pitch(h)) ?? -1)
+    var sounds = [[SIMD2<Float>]](), indices = [SampleStretch:Int]()
+    var triggers = [(time:Double,rate:Double,kernel:Int,version:Int,length:Int)]()
+    for (h,stretch) in zip(steps,stretches) {
+      let pitch = pattern.pitch(h), rate = pow(2,Double(pitch)/12)
+      let k = pitches.firstIndex(of:pitch) ?? -1
+      if let spec = stretch {
+        let index = indices[spec] ?? sounds.count
+        if index == sounds.count {
+          indices[spec] = index
+          let source = audio.frames
+          let kernel = k >= 0 ? kernels[k] : nil
+          sounds.append(try spec.render(source) { position in
+            kernel?.read(source,position:position) ?? source[Int(position)]
+          })
+        }
+        triggers.append((pattern.time(h),1,-1,index,spec.frames))
+      } else {
+        triggers.append((pattern.time(h),rate,k,-1,Int(ceil(Double(audio.frames.count)/rate))))
+      }
     }
+    versions = sounds
     var result = [Event](), patterns = [UInt16]()
     let cycles = Int(ceil(Double(end-start)/span))
     for cycle in 0..<cycles {
@@ -85,11 +106,11 @@ final class SampleSequence {
         let first = Int((position*framesPerBeat).rounded())
         guard first < last else { break }
         let rate = triggers[i].rate
-        let limit = first + Int(ceil(Double(audio.frames.count)/rate))
+        let limit = first + triggers[i].length
         let gate = h.gate.map { Int(((position+$0)*framesPerBeat).rounded()) } ?? last
         if !result.isEmpty, result[result.count-1].end > first { result[result.count-1].end = first }
         result.append(Event(first:first,end:min(last,limit,gate),step:h.reverse == true ? -rate : rate,
-                            number:i,gain:h.velocity ?? 1,kernel:triggers[i].kernel))
+                            number:i,gain:h.velocity ?? 1,kernel:triggers[i].kernel,version:triggers[i].version))
         dots |= 1 << min(15,Int(beat/span*16))
       }
       patterns.append(dots)
@@ -99,15 +120,16 @@ final class SampleSequence {
   }
 
   func sample(_ frame: Int) -> SIMD2<Float> {
-    if cursor+1 < events.count, events[cursor+1].first <= frame { cursor += 1 }
+    while cursor+1 < events.count, events[cursor+1].first <= frame { cursor += 1 }
     guard cursor >= 0 else { return .zero }
     let h = events[cursor]
     guard frame < h.end else { return .zero }
     let age = frame-h.first
     let offset = Double(age)*h.step
-    let last = audio.frames.count-1
+    let source = h.version < 0 ? audio.frames : versions[h.version]
+    let last = source.count-1
     let position = min(Double(last),max(0,h.step < 0 ? Double(last)+offset : offset))
-    let value = h.kernel < 0 ? audio.frames[Int(position)] : kernels[h.kernel].read(audio.frames,position:position)
+    let value = h.kernel < 0 ? source[Int(position)] : kernels[h.kernel].read(source,position:position)
     // Smooth the cut, gate and retrigger without smearing a percussion attack.
     let level = min(1,Float(age)/24,Float(h.end-1-frame)/96)
     return value * (h.gain*level)

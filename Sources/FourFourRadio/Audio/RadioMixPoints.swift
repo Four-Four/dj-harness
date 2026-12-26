@@ -6,13 +6,14 @@ struct RadioPlacementInput: Sendable {
   let duration: Double
   let beats: [Beat]
 
+  static func cacheURL(for record: URL?, in directory: URL = RadioAnalysisCache.forLibrary("MixPoints").directory) -> URL? {
+    record.map { directory.appendingPathComponent($0.deletingPathExtension().lastPathComponent + ".plist") }
+  }
+
   func prepare(cachedOnly: Bool = false, records: URL = TrackInspection.records,
                cacheDirectory: URL = RadioAnalysisCache.forLibrary("MixPoints").directory) throws -> RadioMixPlacement.Track? {
     let record = TrackInspection.recordURL(song.url, in: records)
-    let cache = record.map {
-      cacheDirectory
-        .appendingPathComponent($0.deletingPathExtension().lastPathComponent + ".plist")
-    }
+    let cache = Self.cacheURL(for:record,in:cacheDirectory)
     let first = beats.firstIndex(where: \.downbeat)
     let hasMeter = first.map { start in
       beats.indices.allSatisfy { beats[$0].downbeat == (($0 - start).isMultiple(of: 4)) }

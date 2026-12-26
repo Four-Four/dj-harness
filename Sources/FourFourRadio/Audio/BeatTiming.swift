@@ -38,7 +38,7 @@ struct BeatEvidence: Codable, Sendable {
   }
 }
 
-struct CueEvidence: Sendable {
+struct CueEvidence: Codable, Sendable {
   let track: BeatEvidence
   let local: BeatEvidence
   /// Distance from the candidate cue to the nearest source grid beat, in ms.
@@ -63,7 +63,7 @@ struct CueEvidence: Sendable {
   }
 }
 
-struct TimingReport: Sendable {
+struct TimingReport: Codable, Sendable {
   var outgoing: CueEvidence
   var incoming: CueEvidence
   var predictedMS: Double?

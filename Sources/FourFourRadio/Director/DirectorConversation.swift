@@ -59,6 +59,10 @@ struct DirectorMessage: Identifiable, Sendable {
       }
       var text: String
       switch tool {
+      case "inspect_region":
+        text = track(args["id"] as? String ?? "") + " · \(args["bars"] ?? 16) bars"
+      case "compare_transitions":
+        text = "\((args["variants"] as? [Object])?.count ?? 0) local rehearsals"
       case "listen":
         text = track(args["id"] as? String ?? "") + " · \(args["seconds"] ?? "?")s at \(args["start_seconds"] ?? "?")s"
       case "choose_tracks", "inspect_tracks":

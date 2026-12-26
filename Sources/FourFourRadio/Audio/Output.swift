@@ -22,6 +22,7 @@ final class Output {
   private let preparation = DispatchQueue(label: "Dialtone.audio.prepare", qos: .userInitiated)
   private let bus = MixBus()
   let recorder = RadioMixRecorder()
+  let performanceLog = PerformanceLog()
   private var recentMix: RecentMix?
   func setRecentMix(_ mix: RecentMix) { worker.async { self.recentMix = mix } }
   private let format = AVAudioFormat(standardFormatWithSampleRate: MixDeck.hz, channels: 2)!
@@ -99,6 +100,7 @@ final class Output {
     let mixedDeck: MixDeck?
     var events: [String] = []
     var chat: [MixChat.Cue] = []
+    var score: DeckPassage?
   }
   private var buffers: [Scheduled] = []
   private var lastPresentation = ContinuousClock.now
@@ -599,6 +601,14 @@ final class Output {
           value["producer_seconds"] = self.bus.current?.position
           value["rendering"] = self.rack.playing?.score.metadata
           value["render_beat"] = self.rack.playing?.progress
+          if let run = self.rack.playing {
+            value["rendering_parts"] = try? JSONSerialization.jsonObject(with:JSONEncoder().encode(run.score.draft))
+            if let edit = run.revision {
+              value["pending_revision"] = edit.replacement.score.name
+              value["applies_at_beat"] = Double(edit.frame)/(run.score.beat*MixDeck.hz)
+            }
+            if let exit = run.release { value["return_to_lead_beat"] = Double(exit.upperBound)/(run.score.beat*MixDeck.hz) }
+          }
           value["presented_layers"] = head.layerDetail
           if let monitor = head.decks {
             if let dub = monitor.busDub {
@@ -623,6 +633,29 @@ final class Output {
             if !samples.isEmpty { value["presented_samples"] = samples }
           }
           result = (try? Director.json(value)) ?? "No playback position."
+        case .snapshot, .revise, .release:
+          do {
+            guard self.lastSeek == seek, expected == nil || expected?.generation == self.passageGeneration,
+                  self.mixPointsEnabled, !self.skip, self.immediateTarget == nil,
+                  let run = self.rack.playing, run.revision == nil, run.release == nil else {
+              throw PlayerIssue("Playback changed, an edit is pending or no score is rendering.")
+            }
+            switch action {
+            case .snapshot(let snapshot):
+              guard run.score.name == snapshot.name else { throw PlayerIssue("Refresh deck_status for the running passage ID.") }
+              snapshot.supply(run.score)
+              reply("")
+              return
+            case .revise(let edit):
+              try self.rack.revise(edit,order:self.order())
+              result = "Armed revision \(edit.replacement.score.name) at beat \(Int((Double(edit.frame)/(run.score.beat*MixDeck.hz)).rounded()))."
+            case .release(let name,let beat,let length):
+              try run.endOnLead(name,beat:beat,length:length)
+              result = "Armed return to current lead by beat \(beat+length)."
+            default: throw PlayerIssue("Unsupported live edit.")
+            }
+            self.rack.log(result)
+          } catch { result = "Rejected · " + error.localizedDescription }
         case .delay(let edit):
           do {
             guard self.lastSeek == seek, let run = self.rack.playing else {
@@ -735,6 +768,8 @@ final class Output {
     bus.continueArrival(in:pcm)
     head.decks = run.monitor(from:lo,leader:leadIndex)
     var events = [String]()
+    if run.revisionAppliedAt == lo { events.append("Applied revision " + run.score.name) }
+    if run.release?.upperBound == run.frame { events.append("Returned to lead · " + run.score.name) }
     if lo == 0 {
       let fx = run.score.draft.parts.compactMap { part -> String? in
         let names = part.effects
@@ -752,7 +787,7 @@ final class Output {
       }
       events.append("\(run.score.name) through beat \(Int(run.progress.rounded())) · " + parts.joined(separator:" / "))
     }
-    if run.frame == run.total { events.append("Completed " + run.score.summary) }
+    if run.frame == run.total && run.revision == nil { events.append("Completed " + run.score.summary) }
     // Use the audio clock and existing buffer boundaries. A private rehearsal,
     // a cancelled score or a discarded buffer can never publish a comment.
     let chat = run.score.chatCues.filter {
@@ -760,9 +795,12 @@ final class Output {
       return lo <= frame && frame < run.frame
     }
     buffers.append(Scheduled(pcm:pcm,head:head,deck:leader,mixedDeck:nil,
-                             events:events,chat:chat))
+                             events:events,chat:chat,score:run.score))
     if bus.current !== run.lead { bus.current = run.lead }
-    if run.frame == run.total {
+    if run.release?.upperBound == run.frame {
+      interruptPassage("returned to lead",requeue:true)
+      rack.reconcile(order(),current:bus.current,busy:false)
+    } else if run.frame == run.total && run.revision == nil {
       rack.playing = nil
       clearMixPoints()
       rack.reconcile(order(),current:bus.current,busy:false)
@@ -1078,8 +1116,10 @@ final class Output {
         setCapture.present(played.head, frames: Int(played.pcm.frameLength), into: &batch)
         // Capture once at presentation. Render-ahead audio can be discarded
         // on seek or resubmitted when the output changes. Gain is downstream.
-        if mixPointsEnabled { recentMix?.append(played.pcm,head:played.head) }
-        recorder.append(played.pcm)
+        if mixPointsEnabled { recentMix?.append(played.pcm,head:played.head,score:played.score) }
+        recorder.append(played.pcm) { [performanceLog, head = played.head, count = Int(played.pcm.frameLength), name = played.score?.name] in
+          performanceLog.append(head,frames:count,passage:name)
+        }
         audible = played.head
         reportPlay(played.deck)
         for event in played.events { rack.log(event) }
@@ -1117,7 +1157,10 @@ final class Output {
     }
     let gap = rack.playing == nil ? framesUntilPassage(deck) : nil
     if let run = rack.playing {
-      try renderPassage(run)
+      if let next = run.atRevision() {
+        rack.playing = next
+        try renderPassage(next)
+      } else { try renderPassage(run) }
       return
     }
     var head = bus.snapshot
@@ -1127,7 +1170,7 @@ final class Output {
     let loop = bus.plan?.loop
     let fx = bus.plan?.fx
     let incoming = try bus.render(into: pcm, holdForPassage: gap != nil, arrivalBy:incomingCue)
-    head.decks = bus.renderedDecks
+    head.attachRenderedDecks(bus.renderedDecks,loop:loop ?? head.schedule?.overlap.loop)
     head.leadPeak = bus.renderedLeadPeak
     if bus.current !== deck, !rack.waiting.isEmpty {
       rack.reconcile(order(),current:bus.current,busy:false,live:bus.passageStart)

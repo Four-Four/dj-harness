@@ -33,6 +33,7 @@ extension DeckPassage {
         "moves":["type":"array","maxItems":32,"items":move,
           "description":"Smooth fader, EQ, filter, echo and reverb moves in increasing passage beats. Unspecified controls hold. Defaults gain 1 for leads or 0.35 otherwise, EQ 1, filter 0. Negative low-pass, positive high-pass. Set a move at start for initial values. Return final lead to full and dry."] as Object
       ]
+    fields["stem_moves"] = StemMove.schema
     fields["duck"] = Duck.schema(pair:false)
     fields["shared"] = ["type":"boolean"]
     fields["sampler"] = SamplePattern.schema
@@ -62,12 +63,27 @@ extension Director {
             "based_on":id,"edits":PassageDraft.editsSchema,"full":["type":"boolean"],
             "chat_cues":MixChat.schema,"remove_decks":["type":"array","items":["type":"integer"]] as Object],[])
     ]
+    let string = ["type":"string"], number = ["type":"number"]
+    var review: Object = ["seconds":["type":"integer","minimum":1,"maximum":12] as Object,
+      "recording":string,"start_seconds":number,"offset":["type":"integer"],
+      "passage":string,"beat":number,"audition_id":string,"offset_seconds":number]
+    if audio { review["listen"] = ["type":"boolean"] }
+    tools.append(tool("review_performance","No arguments lists recent master bounds and 10 recordings per offset. Supply seconds for actual presented audio, ending now or at start_seconds + seconds. Recording ID alone lists track changes and times. Add seconds and start_seconds to review that recording. Compare with a passage at beat or audition_id at offset_seconds. For the last played passage, specifying beat without a start time aligns recent audio to that beat. Local measurements by default.",review,[]))
+    tools.append(tool("repertoire","Persistent per library, across models and chats. Search query with optional offset. Save name + passage, audition_id or sample key (add bpm for groove). Recall by item to prepare a fresh draft, pair or pad. Annotate replaces supplied notes, feedback or adapt fields.",
+      ["action":["type":"string","enum":["search","save","recall","annotate"]] as Object,
+       "query":string,"offset":["type":"integer"],"item":string,"name":string,"passage":string,
+       "audition_id":string,"key":string,"bpm":number,"notes":string,"feedback":string,"adapt":string],[]))
     if audio {
       tools.append(tool("rehearse_passage","Hear the combined decks starting at beat. Try another passage at the same beat to compare. Uses the shared clip allowance.",
         ["passage":id,"beat":["type":"number","minimum":0] as Object,"seconds":["type":"integer","minimum":1,"maximum":12] as Object],
         ["passage","beat","seconds"]))
     }
     if live {
+      tools.append(tool("revise_passage","Change a rendering passage at a future whole beat after render_beat. Get its ID and parts from deck_status. Edits use compose_passage part numbers with move, remove_move, end, lead_beat or stem_moves. Targets must follow at_beat. Add layers with add_parts. Or exit_beats alone returns to the current lead over 1–16 beats, before the next lead change.",
+        ["passage":id,"at_beat":["type":"integer"],"exit_beats":["type":"integer"],
+         "edits":["type":"array","items":["type":"object"]] as Object,
+         "add_parts":["type":"array","items":["type":"object"],"description":"Same fields as compose_passage parts. No new leads."] as Object],
+        ["passage","at_beat"]))
       tools.append(tool("shape_delay","During a rendering passage from deck_status, reshape the shared delay or its 1-based private part number. Ramp either or both controls from current values, then hold over the score until changed or finished. Starts on the next unrendered audio. For precise throws plan moves in advance.",
         ["passage":id,"part":["type":"integer","minimum":1,"maximum":24] as Object,
          "feedback":TransitionFX.regen,"feedback_filter":TransitionFX.sweep,
@@ -230,6 +246,9 @@ extension PassageStudio {
 
   func perform(_ name: String, args: Object, dj: DJTurn, library: Catalog, active: [String:Song],
                allowance: Int, known: (String)->Bool) async throws -> (String,AudioComparison.Passage?) {
+    if name == "revise_passage" {
+      return (try await revise(args,dj:dj,library:library,active:active,known:known),nil)
+    }
     if name == "shape_delay", let control = dj.deckControl {
       let edit = try JSONDecoder().decode(DelayEdit.self,from:JSONSerialization.data(withJSONObject:args))
       try edit.validate()
@@ -274,6 +293,7 @@ extension PassageStudio {
       var result = (try? JSONSerialization.jsonObject(with:Data(status.utf8)) as? Object) ?? ["status":status]
       if compact {
         result.removeValue(forKey:"recent")
+        result.removeValue(forKey:"rendering_parts")
         if let plans = result["scheduled"] as? [Object] { result["scheduled"] = plans.compactMap { $0["passage"] as? String } }
         if let live = result["rendering"] as? Object { result["rendering"] = live["passage"] }
       }

@@ -44,14 +44,22 @@ struct TransitionFX: Codable, Equatable, Sendable {
   }
 
   static func parse(_ raw: Any, loop: Bool) throws -> [Self] {
-    guard let rows = raw as? [Object], rows.count <= (loop ? 3 : 2),
+    guard let rows = raw as? [Object], rows.count <= 3,
           rows.allSatisfy({ row in
             guard Set(row.keys).isSubset(of:["channel","moves","echo_beats","feedback","decay_seconds","duck"]),
-                  let moves = row["moves"] as? [Object], (1...16).contains(moves.count) else { return false }
+                  let moves = row["moves"] as? [Object], moves.count <= 16 else { return false }
             return moves.allSatisfy { Set($0.keys).isSubset(of:["at","filter","echo","reverb","feedback","feedback_filter"]) }
           }),
           let data = try? JSONSerialization.data(withJSONObject:rows),
-          let list = try? JSONDecoder().decode([Self].self,from:data),
+          let list = try? JSONDecoder().decode([Self].self,from:data) else {
+      throw PlayerIssue("Check fx fields, channel names and moves.")
+    }
+    try validate(list,loop:loop)
+    return list
+  }
+
+  static func validate(_ list: [Self], loop: Bool) throws {
+    guard list.count <= (loop ? 3 : 2), list.allSatisfy({ (1...16).contains($0.moves.count) }),
           Set(list.map(\.channel)).count == list.count,
           loop || !list.contains(where: { $0.channel == .loop }) else {
       throw PlayerIssue("Use one fx lane per channel with 1–16 moves. Use loop only on an audition with a third deck.")
@@ -70,7 +78,6 @@ struct TransitionFX: Codable, Equatable, Sendable {
         last = m.at
       }
     }
-    return list
   }
 
   var summary: String {

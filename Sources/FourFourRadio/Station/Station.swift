@@ -60,6 +60,7 @@ private struct Journal: Codable {
     Task { await previous?.cancelAll() }
   }
 
+  let passageScan: PassageScan
   let mixPreferences: MixPreferences
   private var mixFeedback = MixFeedback()
   private var mixChat = MixChat()
@@ -167,8 +168,9 @@ private struct Journal: Codable {
     reviews = SetReviewQueue(d)
     setArchive = SetArchive(d)
     spending = DJSpending(d)
+    passageScan = PassageScan(d)
     mixPreferences = MixPreferences(d)
-    recording = StationRecording(output.recorder)
+    recording = StationRecording(output.recorder,log:output.performanceLog)
     self.output = output
     sources = SourceAccess(defaults: d)
     let p = Provider(rawValue: d.string(forKey: "provider") ?? "") ?? .openAI
@@ -456,8 +458,14 @@ private struct Journal: Codable {
     stagedIDs = []
     unplayable = []
     output.enqueue([], replace: true)
+    // Old output callbacks can still be finishing on the producer queue.
+    // Give the next library a separate ring and discard in-memory master cuts.
+    sampleBank = RadioSampleBank(sampleBank.saved,phrases:sampleBank.persistentPhrases)
+    output.setRecentMix(sampleBank.recent)
+    recording.library = nil
     usingFolder = defaults.bool(forKey: "folderMode")
     catalog = Catalog([])
+    passageScan.set(catalog)
     djSearches = DJSearchSets()
     indexing = false
     readLibrary(resync: false)
@@ -500,6 +508,7 @@ private struct Journal: Codable {
             operation: { try await updated.value }, onCancel: { updated.cancel() })
           guard token == indexVersion, !Task.isCancelled else { return }
           catalog = loaded
+          passageScan.set(loaded)
           djSearches = DJSearchSets()
           unplayable.removeAll()
           updateConnectionStatus(loaded.graph)
@@ -508,6 +517,8 @@ private struct Journal: Codable {
           return
         }
         catalog = c
+        passageScan.set(c)
+        recording.library = c.memoryURL
         var restored = history
         var foundTitles = false
         for i in restored.indices where restored[i].title == nil {

@@ -23,6 +23,7 @@ struct DeckMonitor: Sendable {
     let role: Role
     var state: State = .playing
     var stem: String?
+    var stemLevels: DeckStems.Levels?
     var loop: Int?
     var loopBeat: Int?
     var seconds: Double

@@ -528,6 +528,7 @@ extension MusicMemory {
         WHERE a.track=m.src AND b.track=m.dst AND tag.value IN ('listening','audition','listener-feedback','listener feedback')
           AND NOT EXISTS (SELECT 1 FROM json_each(n.payload,'$.tags') WHERE value IN ('set-review','play-next'))
           AND (NOT EXISTS (SELECT 1 FROM json_each(n.payload,'$.tags') WHERE value='audition')
+            OR json_extract(n.payload,'$.source') GLOB 'DJ excerpt · Presented master *'
             OR json_extract(n.payload,'$.source') GLOB 'DJ excerpt · Passage rehearsal *'
             OR json_extract(n.payload,'$.source') GLOB 'DJ excerpt · Four-deck rehearsal *'
             OR (json_extract(n.payload,'$.track_ids[0]')=m.src AND json_extract(n.payload,'$.track_ids[1]')=m.dst)))

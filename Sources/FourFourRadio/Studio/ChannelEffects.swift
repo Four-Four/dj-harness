@@ -55,8 +55,8 @@ struct SharedFX: Codable, Sendable, Equatable {
 // preserves what is already in the delay lines. Keep sub bass out of both.
 final class ChannelEffects {
   typealias Stereo = SIMD2<Float>
-  private let echo: Echo?
-  private let room: Room?
+  private var echo: Echo?
+  private var room: Room?
   private var bass = Stereo.zero, roomBass = Stereo.zero
   var dub: Stereo? { echo?.current }
   private static let highPass = Float(1-exp(-2 * Double.pi * 185 / MixDeck.hz))
@@ -65,6 +65,13 @@ final class ChannelEffects {
        moves: [DubMove] = [], start: Double = 0) {
     self.echo = echo ? Echo(beats:echoBeats ?? 0.5,feedback:feedback ?? 0.36,beat:beat,moves:moves,start:start) : nil
     room = reverb ? Room(decay:decay ?? 1.8) : nil
+  }
+
+  func inherit(_ old: ChannelEffects) {
+    if let echo = old.echo { self.echo = echo }
+    if let room = old.room { self.room = room }
+    bass = old.bass
+    roomBass = old.roomBass
   }
 
   func setBeat(_ beat: Double) { echo?.setBeat(beat) }

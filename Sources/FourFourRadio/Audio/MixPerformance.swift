@@ -1,7 +1,7 @@
 import Foundation
 
 /// Independent low, mid and high envelopes on the same beat clock as the decks.
-enum MixArrangement: String, CaseIterable, Sendable {
+enum MixArrangement: String, Codable, CaseIterable, Sendable {
   case blend, weave, relay, breakaway
 
   static func choose(report: TimingReport?, bars: Int) -> Self {

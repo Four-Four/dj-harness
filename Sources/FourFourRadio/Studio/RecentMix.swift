@@ -8,6 +8,8 @@ final class RecentMix: @unchecked Sendable {
   private struct Block {
     let audio: AVAudioPCMBuffer
     let ids: [String]
+    let decks: DeckMonitor?
+    let passage: String?
     let protected: Bool
     let first: Int
     let start, end: Double
@@ -20,10 +22,32 @@ final class RecentMix: @unchecked Sendable {
   private var ring = [Block?](repeating:nil,count:2560)
   private var first = 0, count = 0, frame = 0
   private var beat = 0.0
+  private var lastScore: DeckPassage?
+  private var lastOrigin: Int?
+  private var lastSpan: Range<Int>?
+  func presentedStart(_ id: String, beat: Double, seconds: Int) throws -> Double {
+    try lock.withLock {
+      guard let score = lastScore, score.name == id, let origin = lastOrigin, let span = lastSpan else {
+        throw PlayerIssue("Only the last played passage can align by beat. Supply start_seconds for another reference.")
+      }
+      guard (1...12).contains(seconds), (0...Double(score.draft.length)).contains(beat) else { throw PlayerIssue("Check passage beat.") }
+      let target = origin+Int((beat*score.beat*MixDeck.hz).rounded())
+      guard span.contains(target), target+48000*seconds <= span.upperBound else {
+        throw PlayerIssue("That beat range has not played on this version. Check review_performance.")
+      }
+      return Double(target)/MixDeck.hz
+    }
+  }
+  func playedScore(_ name: String) -> DeckPassage? {
+    lock.withLock { lastScore?.name == name ? lastScore : nil }
+  }
 
   func clear() {
     lock.withLock {
       while count > 0 { discardFirst() }
+      lastScore = nil
+      lastSpan = nil
+      lastOrigin = nil
     }
   }
 
@@ -33,22 +57,23 @@ final class RecentMix: @unchecked Sendable {
     count -= 1
   }
 
-  func append(_ pcm: AVAudioPCMBuffer, head: Playhead) {
+  func append(_ pcm: AVAudioPCMBuffer, head: Playhead, score: DeckPassage? = nil) {
     guard pcm.frameLength > 0, let song = head.song else { return }
-    var ids = head.sourceIDs ?? [song.id]
-    if !head.passage, !head.mix.isEmpty, let incoming = head.incoming { ids.append(incoming.id) }
-    let span = 1.06*Double(pcm.frameLength)/MixDeck.hz
-    func protected(_ source: Song?, _ time: Double) -> Bool {
-      source?.mixIntent.protected.contains { $0.overlaps(time..<(time+span)) } == true
-    }
-    let reserved = protected(song,head.position) ||
-      (!head.passage && !head.mix.isEmpty && protected(head.incoming,head.incomingPosition ?? 0))
+    let (ids,reserved) = head.presentedSources(frames:Int(pcm.frameLength))
     let rate = head.bpm ?? song.bpm ?? 120
     let bpm = (40...300).contains(rate) ? rate : 120
     lock.withLock {
       let next = beat + Double(pcm.frameLength)*bpm/(60*MixDeck.hz)
       while count > 0 && (count == ring.count || ring[first]!.end <= next-128) { discardFirst() }
-      let entry = Block(audio:pcm,ids:ids,protected:reserved,first:frame,start:beat,end:next)
+      if let score {
+        let origin = frame-Int(((head.decks?.beat ?? 0)*score.beat*MixDeck.hz).rounded())
+        let continuation = lastScore?.name == score.name && lastOrigin == origin && lastSpan?.upperBound == frame
+        let start = continuation ? lastSpan?.lowerBound ?? frame : frame
+        lastOrigin = origin
+        lastScore = score
+        lastSpan = start..<(frame+Int(pcm.frameLength))
+      }
+      let entry = Block(audio:pcm,ids:ids,decks:head.decks,passage:score?.name,protected:reserved,first:frame,start:beat,end:next)
       ring[(first+count)%ring.count] = entry
       count += 1
       beat = next
@@ -61,6 +86,59 @@ final class RecentMix: @unchecked Sendable {
       guard let oldest = ring[first] else { return nil }
       return ["oldest_beat":max(beat-128,oldest.start),"end_beat":beat,"frame":frame]
     }
+  }
+
+  var reviewBounds: Object {
+    lock.withLock {
+      var result: Object = [:]
+      if let oldest = ring[first] {
+        result["oldest_seconds"] = Double(oldest.first)/MixDeck.hz
+        result["end_seconds"] = Double(frame)/MixDeck.hz
+      }
+      result["last_played_passage"] = lastScore?.name
+      if let span = lastSpan, let score = lastScore, let origin = lastOrigin, let oldest = ring[first],
+         span.upperBound > oldest.first {
+        let scale = score.beat*MixDeck.hz
+        result["passage_start_beat"] = Double(max(span.lowerBound,oldest.first)-origin)/scale
+        result["passage_end_beat"] = Double(span.upperBound-origin)/scale
+        result["passage_beat_zero_seconds"] = Double(origin)/MixDeck.hz
+      }
+      return result
+    }
+  }
+
+  func review(start: Double?, seconds: Int) throws -> PerformanceWindow {
+    guard (1...12).contains(seconds), (0...1e10).contains(start ?? 0) else { throw PlayerIssue("Check master time and length.") }
+    let length = Int(MixDeck.hz)*seconds
+    let (lo,selection) = try lock.withLock { () -> (Int,[Block]) in
+      let lo = start.map { Int(($0*MixDeck.hz).rounded()) } ?? frame-length
+      guard let oldest = ring[first], lo >= oldest.first, lo+length <= frame else {
+        throw PlayerIssue("That window is outside recent presented audio. Check review_performance bounds.")
+      }
+      var selection = [Block]()
+      for i in 0..<count {
+        if let b = ring[(first+i)%ring.count], b.first < lo+length, b.first+Int(b.audio.frameLength) > lo {
+          selection.append(b)
+        }
+      }
+      return (lo,selection)
+    }
+    let result = try PerformanceWindow.buffer(frames:length)
+    var moments = [PerformanceMoment](), ids = Set<String>()
+    for b in selection {
+      guard !b.protected, let src = b.audio.floatChannelData, let dst = result.floatChannelData else {
+        throw PlayerIssue("Choose an interval outside protected music.")
+      }
+      ids.formUnion(b.ids)
+      let i = max(0,lo-b.first), offset = max(0,b.first-lo)
+      let n = min(Int(b.audio.frameLength)-i,length-offset)
+      for c in 0...1 { dst[c].advanced(by:offset).update(from:src[c].advanced(by:i),count:n) }
+      let time = Double(lo+offset)/MixDeck.hz
+      if moments.isEmpty || time-moments.last!.time >= 0.45 || moments.last?.ids != b.ids || moments.last?.passage != b.passage {
+        moments.append(PerformanceMoment(time,b.ids,b.decks,b.passage))
+      }
+    }
+    return PerformanceWindow(pcm:result,start:Double(lo)/MixDeck.hz,ids:ids.sorted(),moments:moments)
   }
 
   func capture(_ name: String, at start: Double, beats: Double) throws -> RadioSample {

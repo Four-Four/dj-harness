@@ -1,7 +1,7 @@
 import Foundation
 
 /// Nominal attack positions in 48 kHz output frames, relative to the cue.
-struct BeatLock: Sendable {
+struct BeatLock: Codable, Sendable {
   var first: Double
   let period: Double
 }
@@ -17,7 +17,19 @@ final class TimeStretch {
   private var tail = [Stereo](repeating: .zero, count: hop)
   private var block = [Stereo](repeating: .zero, count: hop)
   private var window = [Stereo](repeating: .zero, count: 2 * (hop + radius))
+  struct Splice {
+    let head: Double
+    var tail: Double = 0
+    var fade: Float = 1
+  }
+  private var grain = 0.0
+  private var previous: Double?
   private var index = 0
+  var lastSplice: Splice {
+    let i = index == 0 ? Self.hop-1 : index-1
+    let t = Double(i)/MixDeck.hz
+    return Splice(head:grain+t,tail:(previous ?? 0)+t,fade:previous == nil ? 1 : Self.fade[i])
+  }
   private var blockStart = 0
   private var finishing = false
   private(set) var active = false
@@ -49,6 +61,8 @@ final class TimeStretch {
       } else {
         offset = active ? bestOffset() : search
       }
+      previous = active ? grain + Double(Self.hop)/MixDeck.hz : nil
+      grain = (start / sourceStep + Double(offset))/MixDeck.hz
       blockStart += Self.hop
       for i in 0..<Self.hop {
         let head = window[offset + i]

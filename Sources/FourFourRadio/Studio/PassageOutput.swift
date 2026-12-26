@@ -16,6 +16,9 @@ struct DelayEdit: Decodable {
 }
 
 enum PassageCommand {
+  case snapshot(LiveSnapshot)
+  case revise(LiveRevision)
+  case release(String,Int,Int)
   case delay(DelayEdit)
   case status
   case nextStart
@@ -51,10 +54,28 @@ final class PassageRack {
     playing = run
     return run
   }
+  var continuation: PassageStart? {
+    playing?.revision?.replacement.score.continuation ?? playing?.score.continuation
+  }
+
+  func revise(_ revision: LiveRevision, order: [Song]) throws {
+    guard let run = playing, run.score.name == revision.base, run.frame < revision.frame,
+          run.revision == nil, run.release == nil else {
+      throw PlayerIssue("The score changed, an edit is pending or the beat passed. Refresh deck_status.")
+    }
+    let score = revision.replacement.score
+    let byID = Dictionary(order.map { ($0.id,$0) },uniquingKeysWith:{ a,_ in a })
+    try score.checkDirections(byID)
+    if let next = waiting[score.continuation.id] {
+      try score.continuation.check(next.score,song:byID[score.continuation.id])
+    }
+    try run.arm(revision)
+  }
+
   // Follow the scheduled chain instead of predicting from the audible lead.
   // A single-lead passage may finish on its own anchor.
   func nextStart(_ live: PassageStart?) -> PassageStart? {
-    guard var next = playing?.score.continuation ?? live else { return nil }
+    guard var next = continuation ?? live else { return nil }
     var visited = Set<String>()
     while visited.insert(next.id).inserted, let run = waiting[next.id] {
       next = run.score.continuation
@@ -74,7 +95,7 @@ final class PassageRack {
         throw PlayerIssue("This leader is already part of a running passage.")
       }
       let predecessor = plans.first { $0.first.song.id != id && $0.continuation.id == id }
-      let release = predecessor?.continuation ?? playing?.score.continuation ?? live
+      let release = predecessor?.continuation ?? continuation ?? live
       if let release, release.id == id {
         try release.check(score,song:order.first { $0.id == id })
       }

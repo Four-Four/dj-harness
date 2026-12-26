@@ -159,6 +159,7 @@ enum SetReview {
           // PassageTools stored the sorted set of source IDs, even for two decks.
           // A conventional audition stored the actual from/to order instead.
           (!note.tags.contains("audition") || note.trackIDs == [a.id,b.id] ||
+            note.source.hasPrefix("DJ excerpt · Presented master ") ||
             note.source.hasPrefix("DJ excerpt · Passage rehearsal ") ||
             note.source.hasPrefix("DJ excerpt · Four-deck rehearsal "))
       }

@@ -24,6 +24,7 @@ struct PassageDraft: Codable, Sendable {
     var lead_beat: Int?
     var loop_beats: Int?
     var stem: String?
+    var stem_moves: [StemMove]?
     var sync: Bool?
     var advance_ms: Double?
     var moves: [Move]?
@@ -37,8 +38,8 @@ struct PassageDraft: Codable, Sendable {
       let keys = moves ?? []
       var names = [String]()
       if keys.contains(where: { ($0.filter ?? 0) != 0 }) { names.append("filter") }
-      if keys.contains(where: { ($0.echo ?? 0) > 0 }) { names.append("echo") }
-      if keys.contains(where: { ($0.reverb ?? 0) > 0 }) { names.append("reverb") }
+      if (keys.contains { ($0.echo ?? 0) > 0 } || stem_moves?.contains { ($0.echo ?? 0) > 0 } == true) { names.append("echo") }
+      if (keys.contains { ($0.reverb ?? 0) > 0 } || stem_moves?.contains { ($0.reverb ?? 0) > 0 } == true) { names.append("reverb") }
       if duck != nil { names.append("duck") }
       return names
     }
@@ -74,6 +75,7 @@ struct PassageDraft: Codable, Sendable {
             (0...86400).contains(p.cue_seconds), (-50...50).contains(p.advance_ms ?? 0),
             p.deck == 5 || !parts[..<i].contains(where: { $0.deck == p.deck && $0.start < p.end && p.start < $0.end })
       else { throw PlayerIssue("Check deck \(p.deck) for overlapping parts or invalid cues.") }
+      try StemMove.validate(p)
       if let duck = p.duck {
         try duck.validate(available:Set(parts.filter {
           $0.deck != p.deck && $0.start < p.end && p.start < $0.end
@@ -94,7 +96,7 @@ struct PassageDraft: Codable, Sendable {
       }
       if let lead = p.lead_beat {
         guard (p.start..<p.end).contains(lead), p.loop_beats == nil, p.stem == nil, p.sync != false
-        else { throw PlayerIssue("Use a synced, unlooped full record as lead. Put loops or stems on a separate deck.") }
+        else { throw PlayerIssue("Use a synced, unlooped full record as lead. Use stem_moves on the lead. Put a loop or single isolated stem on another deck.") }
       }
       if let n = p.loop_beats, !(1...64).contains(n) || n > p.end-p.start {
         throw PlayerIssue("Fit at least one complete 1–64 beat loop inside its part.")
@@ -130,6 +132,7 @@ struct DeckPassage: Sendable {
     let offset: Double?
     let duration: Double
     var sample: RadioSample?
+    var stemFiles: [String:URL]?
     var info: Object {
       var row: Object = ["deck":part.deck, "id":song.id, "cue_seconds":cue, "rate":rate,
                          "start":part.start,"end":part.end,"source":part.stem ?? "full"]
@@ -142,6 +145,9 @@ struct DeckPassage: Sendable {
         pad["repeat_beats"] = sequence.repeat_beats
         pad["swing"] = sequence.swing
         row["sampler"] = pad
+      }
+      if let moves = part.stem_moves, !moves.isEmpty {
+        row["stem_moves"] = try? JSONSerialization.jsonObject(with:JSONEncoder().encode(moves))
       }
       row["duck"] = part.duck?.object
       row["shared"] = part.shared
@@ -168,7 +174,7 @@ struct DeckPassage: Sendable {
   // Resolve the physical cues before accepting a score. No analysis, model
   // calls, or stem discovery can run on the output queue.
   static func resolve(_ name: String, _ draft: PassageDraft, songs: [String:Song],
-                      samples: [String:RadioSample] = [:],
+                      samples: [String:RadioSample] = [:], maintaining: DeckPassage? = nil,
                       stems: (URL) -> [String:URL] = { StemSeparationService.radioStems(for:$0) }) throws -> Self {
     try draft.validate()
     let leads = draft.leads
@@ -196,6 +202,7 @@ struct DeckPassage: Sendable {
               sample.cut.start_seconds == p.cue_seconds else {
           throw PlayerIssue("Unknown or changed sample. Check sample_bank and use its key.")
         }
+        _ = try pattern.stretches(sourceFrames:sample.frames.count,beat:beat)
         var display = song
         if sample.cut.masterIDs != nil {
           display.title = sample.cut.title
@@ -217,6 +224,16 @@ struct DeckPassage: Sendable {
       let seconds = Double(count)*beat
       var cue = p.cue_seconds, rate = 1.0
       var attack: Double?
+      // A future edit must not recalculate the attack correction or tempo
+      // of a decoder that will continue across the join. Extending a part
+      // can change the average of a millisecond-rounded grid.
+      let pinned = maintaining.flatMap { $0.clips.indices.contains(k) ? $0.clips[k] : nil }
+      if let pinned {
+        guard pinned.source.url == source.url, pinned.part.start == p.start,
+              pinned.part.cue_seconds == p.cue_seconds, pinned.part.advance_ms == p.advance_ms else {
+          throw PlayerIssue("Source or cue changed during revision.")
+        }
+      }
       if p.sync != false {
         guard let j = closest(deck,cue), deck.beats[j].bpm > 0 else {
           throw PlayerIssue("Deck \(p.deck) needs a beat near its cue. An unsynced texture can use sync false.")
@@ -226,7 +243,7 @@ struct DeckPassage: Sendable {
         let period = 60/grid[j].bpm
         let n = min(count,grid.count-j-1)
         let span = n == count ? grid[j+n].time-cue : Double(count)*period
-        rate = span/seconds
+        rate = pinned?.rate ?? span/seconds
         guard (0.94...1.06).contains(rate),
               (0...n).allSatisfy({abs(grid[j+$0].time-cue-Double($0)*rate*beat) <= 0.025}) else {
           throw PlayerIssue("Deck \(p.deck) is outside ±6% or drifts over 25 ms. Try a different cue, shorter part or a free texture.")
@@ -236,9 +253,12 @@ struct DeckPassage: Sendable {
           guard abs(span-seconds) < 0.025 else { throw PlayerIssue("Anchor tempo changes. Shorten this passage.") }
           rate = 1
         }
-        let times = grid[j..<min(j+min(count,16),grid.count)].map(\.time)
-        if times.count >= 4, let reader = try? BeatTiming(source.url) {
-          attack = try reader.measure(times).offsetMS
+        if let pinned { attack = pinned.offset }
+        else {
+          let times = grid[j..<min(j+min(count,16),grid.count)].map(\.time)
+          if times.count >= 4, let reader = try? BeatTiming(source.url) {
+            attack = try reader.measure(times).offsetMS
+          }
         }
         if k == leads[0] { baseAttack = attack ?? 0 }
         else if let attack, abs(attack-baseAttack*rate) <= 45 {
@@ -246,13 +266,21 @@ struct DeckPassage: Sendable {
         }
       }
       cue += (p.advance_ms ?? 0)*rate/1000
+      if let pinned { cue = pinned.cue }
       if cue < 0 && cue > -0.05 { cue = 0 }
       let end = cue + seconds*rate
       guard cue >= 0, end + (p.loop_beats == nil ? 0.001 : 0.015) < deck.duration else {
         throw PlayerIssue("Deck \(p.deck) exceeds its recording. Choose an earlier cue, shorter part or loop.")
       }
       if p.loop_beats != nil { loopSeconds += seconds }
-      let clip = Clip(part:p,song:song,source:source,cue:cue,rate:rate,offset:attack,duration:deck.duration)
+      var clip = Clip(part:p,song:song,source:source,cue:cue,rate:rate,offset:attack,duration:deck.duration)
+      if p.stem_moves?.isEmpty == false {
+        let files = stems(song.url)
+        guard StemLane.allCases.allSatisfy({ files[$0.rawValue] != nil }) else {
+          throw PlayerIssue("Deck \(p.deck) needs all four stems. Check request_stems or omit stem_moves.")
+        }
+        clip.stemFiles = files
+      }
       pieces[k] = clip
       if k == leads.last {
         let frames = beat * MixDeck.hz

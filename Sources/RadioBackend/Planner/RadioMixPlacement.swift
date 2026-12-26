@@ -9,6 +9,18 @@ package enum RadioMixPlacement {
     package struct Track: Sendable {
         fileprivate let deck: MixPlanningDeck
 
+        package var voiceSpans: [Range<Double>]? {
+            let audio = deck.audioIntelligence
+            return (audio?.stemVocalEvidence?.regions ?? audio?.vocalRegions)?.map { $0.start..<$0.end }
+        }
+        package var voiceSource: String? {
+            if deck.audioIntelligence?.stemVocalEvidence != nil { return "cached vocal stem" }
+            return deck.audioIntelligence?.vocalRegions != nil ? "cached voice detector" : nil
+        }
+        package func downbeat(_ bar: Int) -> Double? {
+            guard let grid = deck.beatGridMap, (1...100_000).contains(bar) else { return nil }
+            return grid.time(forBeat: Double(grid.downbeatBeatIndex + (bar-1)*4))
+        }
         package struct Cue: Sendable {
             package let section: String
             package let start: Double

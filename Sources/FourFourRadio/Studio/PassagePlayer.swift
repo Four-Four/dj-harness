@@ -51,9 +51,13 @@ final class PassagePlayer {
   private typealias Stereo = SIMD2<Float>
   private final class Voice {
     var deck: MixDeck?
-    let sequence: SampleSequence?
+    var sequence: SampleSequence?
+    let stems: DeckStems?
+    var stemLevels: DeckStems.Levels?
+    var stemDelay = Stereo.zero, stemRoom = Stereo.zero
     let start: Int
     let end: Int
+    var extendedEnd: Int?
     let first: Bool
     let last: Bool
     let cycle: Double
@@ -61,13 +65,13 @@ final class PassagePlayer {
     private var automation: PassageAutomation
     private var eq = PerformanceEQ()
     private var filter = ChannelFilter()
-    let effects: ChannelEffects?
-    let sidechain: Sidechain?
+    var effects: ChannelEffects?
+    var sidechain: Sidechain?
     let shared: Bool
     let channel: Int
     var dub: Stereo? { effects?.dub }
     var signal = Stereo.zero
-    private var source = Stereo.zero
+    fileprivate var source = Stereo.zero
     var sends = Stereo.zero
     var peak: Float = 0
     var intervalPeak: Float = 0
@@ -93,6 +97,7 @@ final class PassagePlayer {
       start = Int((Double(p.start)*frames).rounded())
       end = Int((Double(p.end)*frames).rounded())
       cycle = Double(p.loop_beats ?? 0)*frames
+      stems = clip.stemFiles == nil ? nil : try DeckStems(clip,frames:frames)
       if let sample = clip.sample, let pattern = p.sampler {
         sequence = try SampleSequence(sample,pattern:pattern,start:p.start,end:p.end,beat:beat)
       } else {
@@ -114,23 +119,40 @@ final class PassagePlayer {
         for i in 0..<(count+seam) {
           if i % 4096 == 0 { try Task.checkCancellation() }
           let (l,r) = try deck.sample()
+          try stems?.cacheLoopFrame(deck.lastSplice,count:count,seam:seam)
           loop.append(.init(l,r))
         }
         for i in 0..<seam {
           let weight = Float(0.5 - 0.5*cos(.pi*Double(i)/Double(seam)))
           loop[i] = loop[count+i]*(1-weight) + loop[i]*weight
         }
+        stems?.finishLoop(count:count,seam:seam)
         loop.removeLast(seam)
       }
     }
 
+    func inherit(_ old: Voice) {
+      deck = old.deck
+      sequence = old.sequence
+      eq = old.eq
+      filter = old.filter
+      sidechain = old.sidechain
+      if let previous = old.effects {
+        if let effects { effects.inherit(previous) } else { effects = previous }
+      }
+      peak = old.peak
+      intervalPeak = old.intervalPeak
+    }
+
     func read(_ frame: Int, capture: Bool) throws {
-      let raw: Stereo
+      var raw: Stereo
+      var loopPosition: Double?
       if let sequence {
         raw = sequence.sample(frame)
       } else if cycle > 0 {
         let phase = Double(frame-start)/cycle
         let pos = (phase-floor(phase))*Double(loop.count)
+        loopPosition = pos
         let i = min(loop.count-1,Int(pos))
         raw = loop[i]+(loop[i+1 == loop.count ? 0 : i+1]-loop[i])*Float(pos-Double(i))
       } else if let deck {
@@ -140,6 +162,12 @@ final class PassagePlayer {
       let controls = automation.value(at:frame)
       let v = controls.bands, f = controls.filter, wet = controls.sends
       source = raw
+      if let stems, let deck {
+        raw = try stems.mix(raw,frame:frame,cut:deck.lastSplice,loopPosition:loopPosition)
+        stemDelay = stems.delay*v.w
+        stemRoom = stems.room*v.w
+        if capture { stemLevels = stems.levels }
+      }
       signal = filter.sample(eq.sample(raw,.init(v.x,v.y,v.z)),f,frame:frame)*v.w
       sends = wet
       if capture {
@@ -150,8 +178,12 @@ final class PassagePlayer {
     }
 
     func finish(_ frame: Int, beat: Double, gain: Float) -> Stereo {
+      let end = extendedEnd ?? self.end
       var x = signal * gain
-      if let effects { x = effects.sample(x,sends:sends,remaining:end-frame,at:beat) }
+      if let effects {
+        if stems == nil { x = effects.sample(x,sends:sends,remaining:end-frame,at:beat) }
+        else { x += effects.shared(x*sends.x+stemDelay*gain,x*sends.y+stemRoom*gain,remaining:end-frame,at:beat) }
+      }
       // Five milliseconds of edge smoothing even for a hard mute. Preserve
       // continuity with the live lead on entry and the continuing one on exit.
       if frame-start < 240 {
@@ -170,7 +202,7 @@ final class PassagePlayer {
   let score: DeckPassage
   private let voices: [Voice]
   private let changes: [Int]
-  private let bus: ChannelEffects?
+  private var bus: ChannelEffects?
   private var busPeak: Float = 0
   private var padPeak: Float = 0
   private let usesKeys: Bool
@@ -196,7 +228,54 @@ final class PassagePlayer {
     return result
   }
   var active: [Int] { voices.indices.filter { voices[$0].start <= frame && frame < voices[$0].end } }
-  var boundary: Int { changes.first { $0 > frame } ?? total }
+  private(set) var revision: LiveRevision?
+  // A part ending exactly at the join must not fade to silence and
+  // immediately restart. Keep the event boundary but shift its tail ramp.
+  func arm(_ edit: LiveRevision) throws {
+    let next = edit.replacement
+    let extended = voices.indices.filter { voices[$0].end == edit.frame && next.voices[$0].end > edit.frame }
+    let wet = (bus != nil && total == edit.frame) || extended.contains { voices[$0].effects != nil }
+    guard extended.isEmpty || edit.frame-frame >= (wet ? 3840 : 240) else {
+      throw PlayerIssue("The ending fade has already begun. This part can no longer be extended.")
+    }
+    for i in extended { voices[i].extendedEnd = next.voices[i].end }
+    revision = edit
+  }
+  private(set) var revisionAppliedAt: Int?
+  private(set) var release: Range<Int>?
+  var boundary: Int {
+    min(changes.first { $0 > frame } ?? total,revision?.frame ?? total,release?.upperBound ?? total)
+  }
+  func endOnLead(_ name: String, beat: Int, length: Int) throws {
+    guard name == score.name, revision == nil, release == nil, (1...16).contains(length),
+          (1...score.draft.length).contains(beat), Double(beat) > progress,
+          beat+length <= score.draft.length,
+          !score.leads.dropFirst(leadIndex+1).contains(where: { (score.clips[$0].part.lead_beat ?? 0) <= beat+length }) else {
+      throw PlayerIssue("Choose a future exit ending before the next lead change, within the passage.")
+    }
+    release = Int((Double(beat)*beatFrames).rounded())..<Int((Double(beat+length)*beatFrames).rounded())
+  }
+
+  func atRevision() -> PassagePlayer? {
+    guard let revision, frame == revision.frame else { return nil }
+    self.revision = nil
+    let next = revision.replacement
+    next.frame = frame
+    next.revisionAppliedAt = frame
+    next.leadIndex = leadIndex
+    for i in voices.indices {
+      if voices[i].start < frame {
+        next.voices[i].inherit(voices[i])
+      } else if score.leads.contains(i), let deck = voices[i].deck {
+        // Preserve queue identity even for a future lead.
+        next.voices[i].deck = deck
+      }
+    }
+    if let bus {
+      if let target = next.bus { target.inherit(bus) } else { next.bus = bus }
+    }
+    return next
+  }
 
   init(_ score: DeckPassage) throws {
     self.score = score
@@ -259,6 +338,7 @@ final class PassagePlayer {
     busPeak = 0
     padPeak = 0
     let scale = beatFrames
+    let busEnd = revision?.frame == total ? revision?.replacement.total ?? total : total
     for i in 0..<count {
       var x = Stereo.zero, echo = Stereo.zero, room = Stereo.zero, pads = Stereo.zero
       let time = Double(frame)/scale
@@ -276,8 +356,8 @@ final class PassagePlayer {
         let gain = v.sidechain.map { $0.follow(keys[$0.source]) } ?? 1
         let dry = v.finish(frame,beat:time,gain:gain)
         if v.shared {
-          echo += dry*v.sends.x
-          room += dry*v.sends.y
+          echo += dry*v.sends.x + v.stemDelay*gain
+          room += dry*v.sends.y + v.stemRoom*gain
         }
         if v.channel == 5 { pads += dry }
         else { review?.add(dry,channel:v.channel,frame:frame) }
@@ -286,9 +366,13 @@ final class PassagePlayer {
       review?.add(pads,channel:5,frame:frame)
       padPeak = max(padPeak,abs(pads.x),abs(pads.y))
       if let bus {
-        let wet = bus.shared(echo,room,remaining:total-frame,at:time)
+        let wet = bus.shared(echo,room,remaining:busEnd-frame,at:time)
         x += wet
         busPeak = max(busPeak,abs(wet.x),abs(wet.y))
+      }
+      if let release, frame >= release.lowerBound {
+        let u = Float(frame-release.lowerBound)/Float(release.count-1)
+        x += (voices[score.leads[leadIndex]].source-x)*(u*u*(3-2*u))
       }
       var l = x.x, r = x.y
       MixPerformance.limit(&l,&r)
@@ -305,7 +389,7 @@ final class PassagePlayer {
     if leadIndex+1 < score.leads.count,
        let next = score.clips[score.leads[leadIndex+1]].part.lead_beat,
        frame >= Int((Double(next)*beatFrames).rounded()) { leadIndex += 1 }
-    if frame >= total { lead.beatLock = nil }
+    if frame >= total && revision == nil { lead.beatLock = nil }
   }
 
   // Identify parts at the beginning of this buffer, even when its final frame
@@ -341,7 +425,7 @@ final class PassagePlayer {
           loopBeat = 1 + min(beats-1,Int(elapsed/beatFrames))
         }
         return .init(id:deck,title:clip.song.title,artist:clip.song.artist,role:role,state:state,
-          stem:p.stem,loop:p.loop_beats,loopBeat:loopBeat,seconds:v.sequence == nil ? clip.cue+elapsed*clip.rate/MixDeck.hz : clip.cue,
+          stem:p.stem,stemLevels:v.stemLevels,loop:p.loop_beats,loopBeat:loopBeat,seconds:v.sequence == nil ? clip.cue+elapsed*clip.rate/MixDeck.hz : clip.cue,
           bands:v.bands,filter:v.sweep,echo:v.sends.x,reverb:v.sends.y,gain:v.fader,peak:state == .playing ? v.blockPeak : 0,
           trigger:v.sidechain?.source,reduction:v.sidechain.map { -20*log10($0.gain) } ?? 0,
           dub:v.dub,shared:v.shared,padIndex:deck == 5 ? i : nil,

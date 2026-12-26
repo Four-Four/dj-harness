@@ -7,10 +7,14 @@ extension DeckPassage {
     let scale = beat * MixDeck.hz
     let switches = leads.dropFirst().compactMap { draft.parts[$0].lead_beat }.map(Double.init)
     let bassMoves = draft.parts.flatMap { ($0.moves ?? []).filter { $0.low != nil }.map(\.beat) }
-    let positions = Set(switches + bassMoves.filter { t in
+    let stemChanges = draft.parts.flatMap {
+      ($0.stem_moves ?? []).filter { ($0.stem == .drums || $0.stem == .bass) && $0.gain != nil }.map(\.beat)
+    }
+    let positions = Set(switches + (bassMoves + stemChanges).filter { t in
       t > 0 && !switches.contains(where: { abs($0-t) <= 1 })
     })
     var automation = draft.parts.map { PassageAutomation($0,frames:scale) }
+    var drums = draft.parts.map { DeckStems.automation($0,stem:.drums,frames:scale) }
     var results = [(Double,Object)]()
     for t in positions.sorted() {
       let frame = Int((t*scale).rounded())
@@ -30,11 +34,13 @@ extension DeckPassage {
         let controls = automation[index].value(at:frame)
         let v = controls.bands
         // This is a prompt to inspect a blend, never a veto on layering.
-        guard v.w*max(v.x,v.y,v.z) >= 0.1 else { continue }
+        let drumGain = drums[index].value(at:frame).bands.w
+        guard drumGain*v.w*max(v.x,v.y,v.z) >= 0.1 else { continue }
         func percent(_ x: Float) -> Int { Int((x*100).rounded()) }
         // Return the fader and only non-default tone controls. A long
         // arrangement can have many unchanged settings at each switch.
         var level: Object = ["deck":p.deck,"part":index+1,"fader":percent(v.w)]
+        if percent(drumGain) != 100 { level["drums"] = percent(drumGain) }
         if percent(v.x) != 100 { level["low"] = percent(v.x) }
         if percent(v.y) != 100 { level["mid"] = percent(v.y) }
         if percent(v.z) != 100 { level["high"] = percent(v.z) }
@@ -60,6 +66,7 @@ final class AttackReview {
   private let period: Double
   private var energy: [SIMD8<Float>]
   private let pair: Bool
+  var comparison: ComparisonMeter?
 
   init(start: Int, count: Int, period: Double, pair: Bool = false) {
     self.start = start
@@ -71,6 +78,7 @@ final class AttackReview {
 
   func add(_ value: SIMD2<Float>, channel: Int, frame: Int) {
     guard frame >= start, frame < stop else { return }
+    comparison?.add(value,channel:channel,frame:frame)
     let index = (frame-start)/Self.width
     if index < energy.count {
       energy[index][channel] += value.x*value.x + value.y*value.y
@@ -124,8 +132,14 @@ final class AttackReview {
     let middle = Double(start+stop)/(2*period)
     let examples = events.sorted { abs(Double($0.beat)-middle) < abs(Double($1.beat)-middle) }
       .prefix(4).sorted { $0.beat < $1.beat }.map { ["beat":$0.beat,"attack_ms_from_beat":$0.times] as Object }
-    return ["beats_checked":checked,"beats_with_multiple_attacks":events.count,
+    var data: Object = ["beats_checked":checked,"beats_with_multiple_attacks":events.count,
             "overlap_beats":events.map(\.beat),"examples":examples,
             "basis":"Channel attacks after EQ, fader and ducking, before shared returns. Timing approx. 4 ms. Other percussion can register. A missing hit is inconclusive."]
+    let spreads = events.compactMap { event -> Int? in
+      guard let a = event.times.values.min(), let b = event.times.values.max() else { return nil }
+      return b-a
+    }.sorted()
+    if !spreads.isEmpty { data["median_attack_spread_ms"] = spreads[spreads.count/2] }
+    return data
   }
 }

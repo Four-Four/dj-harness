@@ -80,6 +80,7 @@ struct Catalog: Sendable {
     memoryURL.map { .forLibrary($0.deletingPathExtension().lastPathComponent) }
   }
   let memoryURL: URL?
+  let passageIndex = PassageIndex()
   let index: LibraryIndex
   var sound = LibrarySoundIndex()
   var graph = MusicGraph()

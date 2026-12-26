@@ -2,7 +2,7 @@ import AVFoundation
 import RadioBackend
 
 // A saved pad is an edit decision, never a path supplied by the model.
-// Library cuts reopen from their source. Presented master cuts stay in RAM.
+// Library cuts reopen from their source. Master cuts stay in RAM unless saved to repertoire.
 final class RadioSampleBank: @unchecked Sendable {
   struct Cut: Codable, Equatable, Sendable {
     var key: String
@@ -41,6 +41,7 @@ final class RadioSampleBank: @unchecked Sendable {
 
   func storeMaster(_ sample: RadioSample) {
     lock.withLock {
+      captured.removeAll { $0.cut.key == sample.cut.key }
       if captured.count == 8 {
         let expired = captured.removeFirst().cut.key
         scores.removeAll { $0.cuts.contains { $0.key == expired } }
@@ -189,7 +190,7 @@ struct RadioSample: Sendable {
 }
 
 // Hits use beats relative to this part. The clock always follows the lead.
-// Only an explicit pitch change plays a slice faster or slower.
+// Preserve legacy pitch/speed coupling unless a duration or vocal mode is requested.
 struct SamplePattern: Codable, Sendable, Equatable {
   struct Hit: Codable, Sendable, Equatable {
     let beat: Double
@@ -199,6 +200,8 @@ struct SamplePattern: Codable, Sendable, Equatable {
     var gate: Double?
     var note: String?
     var from_cycle, until_cycle: Int?
+    var duration_beats: Double?
+    var keep_duration, preserve_formants: Bool?
     func plays(_ cycle: Int) -> Bool {
       cycle >= (from_cycle ?? 0) && cycle < (until_cycle ?? Int.max)
     }
@@ -247,6 +250,9 @@ struct SamplePattern: Codable, Sendable, Equatable {
     var last = -1.0
     let cycles = Int(ceil(Double(length)/span))
     for h in steps {
+      if let duration = h.duration_beats, !(0.015625...64).contains(duration) || h.keep_duration == true {
+        throw PlayerIssue("Choose duration_beats or keep_duration. Use 1/64–64 beats.")
+      }
       let first = h.from_cycle ?? 0, stop = h.until_cycle ?? cycles
       guard first >= 0, first < stop, stop <= cycles,
             Double(first)*span+time(h) < Double(length) else {

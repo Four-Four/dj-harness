@@ -149,9 +149,18 @@ struct Director {
       }
       brief += "\nGroup independent tool calls in one reply when useful. Wait for results when one decision depends on another, including listening before revising."
       brief += "\n" + DJSearchSets.brief
+      brief += "\nUse inspect_region for a local bar map of any known record. Choose start_bar (one-based) or start_seconds. Check voice spans, low-end changes, attacks and possible loops. Missing voice evidence means unknown. Pitch classes are rough, not keys."
       context["records_since_chat"] = dj.chat.recordsSinceMessage
       if mixPoints {
         brief += "\n" + DeckPassage.brief + "\n" + SamplePattern.brief
+        brief += "\n" + TransitionComparison.brief
+        brief += """
+
+        Search find_passages for local 2–16 bar sections by sound or rhythm, even on unfamiliar records.
+        If you want to change a score that's already running, check deck_status for rendering_parts, its ID and render_beat (ahead of the listener). Use revise_passage with a future whole at_beat allowing time for preparation. You can extend a loop and its lead, move a bass exchange, fade a layer to zero, add parts or exit back to the lead. Preserve lead order. Ordinary edit targets come after the join. stem_moves replaces future stem targets for that part. Only one change can wait. Check the receipt.
+        review_performance checks the actual presented master. Omit arguments for recent bounds and finished recording IDs. Choose a short window and optional rehearsal reference. Controls are snapshots. When audio is available, listen:true spends clip seconds. Never claim hearing from levels alone.
+        repertoire holds your selected arrangements, transitions, grooves and samples across models and sets. Search for ideas and save anything worth revisiting, including a recent played passage by ID. Master samples saved there persist locally. Record notes and how to adapt the material. Only attribute real listener remarks to feedback. Recall prepares a version for editing or audition without scheduling it. These tools are optional.
+        """
         let phrases = dj.sampleBank.phrases.map(\.name)
         if !phrases.isEmpty { context["saved_phrases"] = phrases }
         let pads = dj.sampleBank.saved
@@ -385,7 +394,7 @@ struct Director {
       let allowed: Set<String>? =
         finish
         ? (dj == nil ? ["choose_tracks"] : ["choose_tracks", "reply", "save_handoff", "save_note", "connect_tracks", "handwritten_set_notes"])
-        : (searchOnly ? ["list_tracks", "search_library", "browse_library", "explore_connections", "recall_notes", "save_note"] : nil)
+        : (searchOnly ? ["list_tracks", "search_library", "browse_library", "explore_connections", "recall_notes", "save_note", "find_passages"] : nil)
       let includeWeb = webAvailable && allowed == nil
       var sessionTools = fixedTools ?? tools(allowed: allowed, includeWeb: includeWeb,
         hasMemory: memory != nil, playbackAudio: clipBudget > 0, mixPoints: mixPoints, dj: dj, listener: listenerTurn,
@@ -477,6 +486,11 @@ struct Director {
         turns.append(["role": "assistant", "content": blocks])
       }
       var results: [Object] = []
+      func toolOutput(_ call: String, _ answer: String) -> Object {
+        provider == .openAI
+          ? ["type": "function_call_output", "call_id": call, "output": answer]
+          : ["type": "tool_result", "tool_use_id": call, "content": answer]
+      }
       var selection: Selection?
       var chosenBeatportPage: URL?
       let previousCandidates = seen.count
@@ -511,20 +525,20 @@ struct Director {
           answer = finish ? "Call choose_tracks with the eligible IDs already supplied."
             : "Use search_library or browse_library to find eligible tracks first."
         }
-        if ["list_tracks", "search_library", "explore_connections"].contains(toolName),
+        if ["list_tracks", "search_library", "explore_connections", "find_passages"].contains(toolName),
            let key = try? JSONSerialization.data(withJSONObject: [toolName, args], options: [.sortedKeys]) {
           searches.append(key)
         }
         var accepted = [TransitionTake]()
-        if recognized, canSendClips, dj != nil, ["choose_tracks", "reply"].contains(toolName),
+        if recognized, (canSendClips || mixPoints), dj != nil, ["choose_tracks", "reply"].contains(toolName),
            let raw = args["use_auditions"] {
           let ids = raw as? [String] ?? []
           let takes = ids.compactMap { delivered[$0] }
-          if ids.count <= 8, takes.count == ids.count, Set(takes.map(\.to)).count == ids.count {
+          if raw is [String], ids.count <= 8, takes.count == ids.count, Set(takes.map(\.to)).count == ids.count {
             accepted = takes
           } else if !finish {
             answer = "Use one returned audition ID per incoming track, from an earlier reply in this turn."
-            results.append(["type":"function_call_output", "call_id":call, "output":answer])
+            results.append(toolOutput(call,answer))
             continue
           }
         }
@@ -542,10 +556,7 @@ struct Director {
             try Task.checkCancellation()
             let problem = (error as? PlayerIssue)?.localizedDescription ?? "Could not prepare deck audio."
             if !finish {
-              let result: Object = provider == .openAI
-                ? ["type":"function_call_output","call_id":call,"output":problem]
-                : ["type":"tool_result","tool_use_id":call,"content":problem]
-              results.append(result)
+              results.append(toolOutput(call,problem))
               continue
             }
             memoryIssue = problem
@@ -572,7 +583,43 @@ struct Director {
             if let single, let value = status[single] { answer = value }
             else { answer = try Self.json(status) }
           } catch let issue as PlayerIssue { answer = issue.localizedDescription }
-        case "shape_delay", "sample_bank", "layer_sources", "compose_passage", "rehearse_passage", "check_handoff", "deck_status", "schedule_passage":
+        case "compare_transitions":
+          guard dj != nil, mixPoints else { break }
+          do {
+            let compared = try await TransitionComparison.run(args,studio:studio,library:catalog,active:activeByID,
+              current:current,playback:playback,next:queued.first?.id,firstID:auditions.count+1) { id in
+                seen.contains(id) || onDeck.contains(id) || research?.knows(id) == true
+              }
+            answer = try Self.json(compared.response)
+            auditions.merge(compared.takes) { old,_ in old }
+          } catch {
+            try Task.checkCancellation()
+            answer = (error as? PlayerIssue)?.localizedDescription ?? "Cannot compare these alternatives."
+          }
+        case "repertoire", "review_performance":
+          guard dj != nil, mixPoints else { break }
+          do {
+            if toolName == "repertoire" {
+              let id = "mix-\(auditions.count+1)"
+              let (info,take) = try await studio.repertoire(args,library:catalog,active:activeByID,takes:delivered,nextID:id)
+              if let take { auditions[id] = take }
+              if let tracks = info["tracks"] as? [String:String] { seen.formUnion(tracks.keys) }
+              answer = try Self.json(info)
+            } else {
+              let (report,clip) = try await studio.performanceReview(args,library:catalog,
+                allowance:canSendClips ? clipBudget : 0,takes:delivered)
+              answer = report
+              if let clip {
+                clipBudget -= clip.seconds
+                if memory != nil { try djLibrary().addAudition(clip,ids:clip.trackIDs) }
+                else { attachments.append(clip) }
+              }
+            }
+          } catch {
+            try Task.checkCancellation()
+            answer = (error as? PlayerIssue)?.localizedDescription ?? "Cannot use that saved performance."
+          }
+        case "revise_passage", "shape_delay", "sample_bank", "layer_sources", "compose_passage", "rehearse_passage", "check_handoff", "deck_status", "schedule_passage":
           guard let dj, mixPoints else { break }
           do {
             let result = try await studio.perform(toolName,args:args,dj:dj,library:catalog,active:activeByID,
@@ -861,6 +908,33 @@ struct Director {
           dj?.searches.save(scope,into:&response)
           if scope?.countOnly != true { addNotes((page.rows + page.toInspect).map(\.id), to: &response, scope: .candidates) }
           answer = try trackResults(response)
+        case "find_passages":
+          guard dj != nil, mixPoints else { break }
+          searchCount += 1
+          let request = args, skip = searchExcluded.union(recent)
+          do {
+            let page = try await PassageStudio.prepare { try catalog.passageIndex.search(request,in:catalog,excluding:skip,includeLayers:true) }
+            let ids = (page["rows"] as? [Object] ?? []).compactMap { $0["id"] as? String }
+            let music = ids.filter { catalog.material[$0] == nil }
+            seen.formUnion(music)
+            studio.sources.formUnion(ids)
+            matchedSearch = matchedSearch || !music.isEmpty
+            answer = try Self.json(page)
+          } catch let issue as PlayerIssue { answer = issue.localizedDescription }
+        case "inspect_region":
+          guard dj != nil, let id = args["id"] as? String,
+                seen.contains(id) || onDeck.contains(id) || research?.knows(id) == true || studio.sources.contains(id),
+                let song = activeByID[id] ?? catalog.byID[id] else {
+            answer = "Use a known recording ID."
+            break
+          }
+          do {
+            let request = args
+            answer = try await PassageStudio.prepare { try Self.json(RegionMap.inspect(song,args:request)) }
+          } catch {
+            try Task.checkCancellation()
+            answer = (error as? PlayerIssue)?.localizedDescription ?? "Could not inspect this region."
+          }
         case "inspect_tracks":
           guard let ids = args["ids"] as? [String], (1...4).contains(ids.count),
             Set(ids).count == ids.count, ids.allSatisfy({ seen.contains($0) || $0 == current?.id || research?.knows($0) == true })
@@ -958,10 +1032,7 @@ struct Director {
         default: break
         }
         await transcript?(.result(round, tool: toolName, value: answer, arguments: args, library: catalog))
-        results.append(
-          provider == .openAI
-            ? ["type": "function_call_output", "call_id": call, "output": answer]
-            : ["type": "tool_result", "tool_use_id": call, "content": answer])
+        results.append(toolOutput(call,answer))
       }
       if let research { attachments += research.takeClips() }
       if dj != nil, object["stop_reason"] as? String != "pause_turn" {
@@ -980,9 +1051,7 @@ struct Director {
         for block in blocks {
           guard let raw = block["name"] as? String, ["reply", "radio.reply"].contains(raw),
                 let call = (block["call_id"] ?? block["id"]) as? String else { continue }
-          results.append(provider == .openAI
-            ? ["type": "function_call_output", "call_id": call, "output": "Queue is empty."]
-            : ["type": "tool_result", "tool_use_id": call, "content": "Queue is empty."])
+          results.append(toolOutput(call,"Queue is empty."))
         }
         if provider == .openAI { turns += results }
         else if !results.isEmpty { turns.append(["role": "user", "content": results]) }

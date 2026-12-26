@@ -124,17 +124,13 @@ final class MixDeck {
   // Reopening the same play on launch keeps its existing History entry.
   var reportedPlayback = false
   let file: PCMReader
-  private var buffer: AVAudioPCMBuffer
-  private var lastBuffer: AVAudioPCMBuffer
+  private let pages: StereoPages
   let beats: [Beat]
   var cachedTiming: BeatEvidence?
   let preparation: RadioTrackPreparation
   let duration: Double
   let sampleRate: Double
   let length: Int64
-  private let stereo: Bool
-  private var origin: Int64 = -1
-  private var lastOrigin: Int64 = -1
   private let stretch = TimeStretch()
   var beatLock: BeatLock?
   private var cursor = 0.0
@@ -171,15 +167,8 @@ final class MixDeck {
     let format = file.processingFormat
     sampleRate = format.sampleRate
     length = file.length
-    stereo = format.channelCount > 1
     duration = Double(length) / sampleRate
-    guard duration > 0, let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 32768),
-      let other = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: b.frameCapacity)
-    else {
-      throw PlayerIssue("Empty audio file.")
-    }
-    buffer = b
-    lastBuffer = other
+    pages = try StereoPages(file)
     var grid = BeatAnalysis.grid(for: song)
     if grid.isEmpty {
       grid = try BeatAnalysis.pulse(file, at: 0, hint: song.bpm)
@@ -193,63 +182,32 @@ final class MixDeck {
   func seek(_ seconds: Double) throws {
     guard seconds.isFinite else { throw PlayerIssue("Invalid track position.") }
     let target = max(0, min(Double(length - 1), seconds * sampleRate))
-    try loadPage(containing: Int64(target))
+    try pages.loadPage(containing: Int64(target))
     cursor = target
     stretch.reset()
     beatLock = nil
   }
-  private func loadPage(containing frame: Int64) throws {
-    let capacity = Int64(buffer.frameCapacity)
-    let base = frame / capacity * capacity
-    if base == origin { return }
-    swap(&buffer, &lastBuffer)
-    swap(&origin, &lastOrigin)
-    if base == origin { return }
-    origin = -1
-    try file.read(from: base, into: buffer)
-    guard buffer.frameLength > 0 else {
-      throw PlayerIssue("Audio ended before its declared length.")
-    }
-    origin = base
-  }
-  private func source(at position: Double) throws -> SIMD2<Float> {
-    guard position >= 0, position < Double(length) else { return .zero }
-    let frame = Int64(position)
-    if frame < origin || frame >= origin + Int64(buffer.frameLength) {
-      try loadPage(containing: frame)
-    }
-    let i = Int(frame - origin)
-    let count = Int(buffer.frameLength)
-    guard i >= 0, i < count, let x = buffer.floatChannelData else {
-      throw PlayerIssue("Invalid audio position.")
-    }
-    let r = stereo ? 1 : 0
-    let a = SIMD2(x[0][i], x[r][i])
-    let fraction = Float(position - Double(frame))
-    if fraction == 0 || frame + 1 == length { return a }
-    let b: SIMD2<Float>
-    if i + 1 < count {
-      b = SIMD2(x[0][i + 1], x[r][i + 1])
-    } else {
-      b = try source(at: Double(frame + 1))
-    }
-    return a + (b - a) * fraction
+  // All components of a record follow the splice chosen by the full mix.
+  // Read after sample() on the same producer, before changing the rate.
+  var lastSplice: TimeStretch.Splice {
+    if speed != 1 || stretch.active { return stretch.lastSplice }
+    return .init(head:position-1/Self.hz)
   }
   func sample() throws -> (Float, Float) {
     guard cursor < Double(length) else { return (0, 0) }
     let sourceStep = sampleRate / Self.hz
     let value: SIMD2<Float>
     if speed != 1 || stretch.active {
-      value = try stretch.sample(at: cursor, sourceStep: sourceStep, rate: speed, beatLock: beatLock, read: source(at:))
+      value = try stretch.sample(at: cursor, sourceStep: sourceStep, rate: speed, beatLock: beatLock, read: pages.source(at:))
     } else {
-      value = try source(at: cursor)
+      value = try pages.source(at: cursor)
     }
     cursor += sourceStep * speed
     return (value.x, value.y)
   }
 }
 
-enum RadioHandover: String, Sendable {
+enum RadioHandover: String, Codable, Sendable {
   case automatic, cut, fade
 
   var lead: Double {
@@ -378,6 +336,37 @@ struct Playhead {
   var decks: DeckMonitor?
   var leadChannel = 1
   var leadPeak: Float = 0
+
+  // A transition can start partway through a buffer, after the snapshot.
+  // Use the rendered channels for attribution, including a third-deck loop.
+  mutating func attachRenderedDecks(_ monitor: DeckMonitor?, loop: LoopLayer?) {
+    decks = monitor
+    guard let monitor else { return }
+    if mix.isEmpty { mix = monitor.name }
+    incomingPosition = monitor.channels.first(where:{ $0.role == .incoming })?.seconds ?? incomingPosition
+    var ids = [song?.id,incoming?.id].compactMap { $0 }
+    if let loop, monitor.channels.contains(where:{ $0.role == .layer && ($0.active || $0.peak > 0) }) {
+      ids.append(loop.request.id)
+    }
+    sourceIDs = ids
+  }
+
+  // Both the rolling master and recording log must respect the same
+  // protected intervals. Loop and passage cues are checked during preparation.
+  func presentedSources(frames: Int) -> (ids: [String], protected: Bool) {
+    var ids = [String]()
+    if let sourceIDs {
+      for id in sourceIDs where !ids.contains(id) { ids.append(id) }
+    } else {
+      if let song { ids.append(song.id) }
+      if !passage, !mix.isEmpty, let incoming, !ids.contains(incoming.id) { ids.append(incoming.id) }
+    }
+    let span = 1.06*Double(frames)/MixDeck.hz
+    func blocked(_ source: Song?, _ time: Double) -> Bool {
+      source?.mixIntent.protected.contains { $0.overlaps(time..<(time+span)) } == true
+    }
+    return (ids,blocked(song,position) || (!passage && !mix.isEmpty && blocked(incoming,incomingPosition ?? 0)))
+  }
 
   // Keep solo display separate from overlap timing and "Next" in the queue.
   var displayedDecks: DeckMonitor? {
@@ -671,10 +660,10 @@ final class MixBus {
             let left = max(0,Int(ceil((p.seconds*MixDeck.hz-Double(frame))/Double(frameStep))))
             activeFX.process(&first,&second,&extra,t:t,frame:frame,remaining:left+1)
           }
-          if let review = auditionMeter?.attacks {
-            review.add(first,channel:1,frame:frame)
-            review.add(second,channel:2,frame:frame)
-            review.add(extra,channel:3,frame:frame)
+          if let meter = auditionMeter {
+            meter.channel(first,1,at:frame)
+            meter.channel(second,2,at:frame)
+            meter.channel(extra,3,at:frame)
           }
           // Measure the actual channels even when a handover begins inside the buffer.
           // Capture labels and clock once, before either deck can be reassigned.

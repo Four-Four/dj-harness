@@ -128,6 +128,12 @@ struct DeckStrip: View {
               .font(.system(size:11)).lineLimit(1)
             pattern(sample,ink:ink,running:channel.active && live)
           }
+        } else if let levels = channel.stemLevels, channel.active {
+          VStack(alignment:.leading,spacing:1) {
+            Text(verbatim:channel.title).font(.system(size:11,weight:.medium)).lineLimit(1)
+            Text(verbatim:levels.label).font(.system(size:9,weight:.medium,design:.monospaced))
+              .foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.75)
+          }
         } else {
           (Text(verbatim:channel.title).fontWeight(lead ? .semibold : .medium)
             + Text(verbatim:channel.artist.isEmpty ? "" : "  ·  " + channel.artist).foregroundColor(.secondary))
@@ -228,6 +234,12 @@ struct DeckStrip: View {
       }
       if let source = c.trigger { lines.append(String(format:"Duck from %d · %.1f dB reduction",source,c.reduction)) }
       if c.shared { lines.append("Shared delay and reverb") }
+      if let levels = c.stemLevels {
+        for (i,lane) in StemLane.allCases.enumerated() {
+          lines.append(String(format:"%@ %.0f%% · Echo %.0f%% · Reverb %.0f%%",lane.rawValue.capitalized,
+                              levels.gains[i]*100,levels.echo[i]*100,levels.room[i]*100))
+        }
+      }
       if let dub = c.shared ? mix?.busDub : c.dub {
         lines.append(String(format:"Feedback %.0f%% · repeat filter %+.2f",dub.x*100,dub.y))
       }

@@ -1,8 +1,8 @@
 import AVFoundation
 import RadioBackend
 
-/// Lives only for this decision and, if selected, this adjacent pair in the queue.
-/// Rates, sample positions and the mix envelope come from the Mac, never from a token.
+/// Audition IDs live for one decision. A saved handover can recreate the
+/// plan under a new ID after checking both sources and timing directions.
 struct TransitionTake: Sendable {
   let from: String
   let to: String
@@ -90,6 +90,7 @@ enum TransitionAudition {
     let part: Object
     let measured: Object?
     var attacks: Object?
+    var comparison: Object?
 
     func metadata(id: String, seconds: Int, remaining: Int) -> Object {
       let p = take.mix.overlap
@@ -113,7 +114,7 @@ enum TransitionAudition {
 
   /// No device, live deck, speech, queue, history or master volume is touched.
   static func render(_ request: Request, from source: Song, to destination: Song,
-                     live: Playhead?, enabled: Bool, scheduled: ScheduledMix?, loopSong: Song? = nil) async throws -> Result {
+                     live: Playhead?, enabled: Bool, scheduled: ScheduledMix?, loopSong: Song? = nil, measureOnly: Bool = false) async throws -> Result {
     let job = Task.detached(priority: .utility) {
       try Task.checkCancellation()
       var a = source, b = destination
@@ -218,12 +219,22 @@ enum TransitionAudition {
       if let loop = p.loop, request.loop != nil, max(offset,loop.start*p.seconds) >= min(offset+length,loop.end*p.seconds) {
         throw PlayerIssue("Place the audition inside the third deck’s bar range using offset_seconds.")
       }
-      let meter = AuditionMeter(offset:offset,seconds:request.seconds,plan:plan)
+      let meter = AuditionMeter(offset:offset,seconds:request.seconds,plan:plan,compare:measureOnly)
       bus.auditionMeter = meter
       let pcm = try excerpt(bus, plan: plan, offset: offset, seconds: request.seconds)
       let measured = try? meter?.report()
       try Task.checkCancellation()
-      return Result(take: take, offset: offset, part: try AudioComparison.encode(pcm, seconds: request.seconds), measured:measured,attacks:meter?.attacks.report)
+      var comparison: Object?
+      if measureOnly {
+        var row = ComparisonMeter.output(pcm)
+        if let metrics = meter?.comparison {
+          try metrics.pair(from:a,to:b,plan:plan)
+          row.merge(metrics.report) { _,new in new }
+        }
+        comparison = row
+      }
+      return Result(take:take,offset:offset,part:measureOnly ? [:] : try AudioComparison.encode(pcm,seconds:request.seconds),
+                    measured:measured,attacks:meter?.attacks?.report,comparison:comparison)
     }
     return try await withTaskCancellationHandler(operation: { try await job.value }, onCancel: { job.cancel() })
   }

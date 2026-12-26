@@ -94,8 +94,11 @@ package final class RadioMixRecorder: @unchecked Sendable {
     started = nil
   }
 
-  package func append(_ block: AVAudioPCMBuffer) {
-    sink.submit(block, write: write) { [self] error in
+  package func append(_ block: AVAudioPCMBuffer, written: (() -> Void)? = nil) {
+    sink.submit(block, write: { [self] pcm in
+      try write(pcm)
+      written?()
+    }) { [self] error in
       let notify = failure
       _ = close()
       notify?(error)

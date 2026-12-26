@@ -107,7 +107,7 @@ enum TrackInspection {
     return detail
   }
 
-  static func cachedDetails(_ song: Song, record url: URL, size: Int64) -> Object? {
+  static func analysisRecord(_ url: URL, size: Int64) -> Object? {
     guard (1...16_777_216).contains(size), let file = try? FileHandle(forReadingFrom: url)
     else { return nil }
     defer { try? file.close() }
@@ -115,6 +115,11 @@ enum TrackInspection {
       let envelope = try? JSONSerialization.jsonObject(with: data) as? Object,
       envelope["version"] as? Int == 3, let record = envelope["record"] as? Object
     else { return nil }
+    return record
+  }
+
+  static func cachedDetails(_ song: Song, record url: URL, size: Int64) -> Object? {
+    guard let record = analysisRecord(url,size:size) else { return nil }
     var detail: Object = [:]
     if let key = record["musicalKey"] as? Object, let name = key["camelot"] as? String {
       detail["four_four_key"] = ["camelot": name, "confidence": key["confidence"] ?? NSNull()]
@@ -140,34 +145,29 @@ enum TrackInspection {
       }
       if !metrics.isEmpty { detail["four_four_audio"] = metrics }
     }
-    // Stem evidence can outlive the rest of an analysis record.
-    let stem = (record["stemVocalEvidence"] ?? currentAudio?["stemVocalEvidence"]) as? Object
-    let stemRegions = stem?["version"] as? Int == 1 ? stem?["regions"] as? [Object] : nil
-    let duration =
-      stemRegions != nil ? (stem?["duration"] as? Double ?? song.duration) : song.duration
-    if duration > 0, let regions = stemRegions ?? currentAudio?["vocalRegions"] as? [Object] {
-      var voiced = 0.0
-      var previousEnd = 0.0
-      var valid = true
-      for region in regions {
-        guard let start = region["start"] as? Double, let end = region["end"] as? Double,
-          start >= previousEnd, end > start, start < duration
-        else {
-          valid = false
-          break
-        }
-        voiced += min(end, duration) - start
-        previousEnd = end
-      }
-      if valid {
-        detail["four_four_vocals"] =
-          [
-            "fraction_of_track": min(1, voiced / duration),
-            "source": stemRegions != nil ? "separated vocal stem" : "4/4 voice analysis",
-          ] as Object
-      }
+    if let evidence = vocalEvidence(record,song:song) {
+      let voiced = evidence.voices.seconds(0,evidence.duration)
+      detail["four_four_vocals"] = ["fraction_of_track":min(1,voiced/evidence.duration),
+                                    "source":evidence.voices.source] as Object
     }
     return detail
+  }
+
+  // Stem evidence can outlive the rest of an analysis record.
+  static func vocalEvidence(_ record: Object, song: Song) -> (voices: RegionVoices, duration: Double)? {
+    let audio = record["intelligence"] as? Object
+    let currentAudio = audio?["version"] as? Int == 12 ? audio : nil
+    let stem = (record["stemVocalEvidence"] ?? currentAudio?["stemVocalEvidence"]) as? Object
+    let stemRegions = stem?["version"] as? Int == 1 ? stem?["regions"] as? [Object] : nil
+    let duration = stemRegions != nil ? (stem?["duration"] as? Double ?? song.duration) : song.duration
+    guard duration > 0, let regions = stemRegions ?? currentAudio?["vocalRegions"] as? [Object] else { return nil }
+    var spans = [Range<Double>]()
+    for region in regions {
+      guard let start = region["start"] as? Double, let end = region["end"] as? Double,
+            start >= (spans.last?.upperBound ?? 0), end > start, start < duration else { return nil }
+      spans.append(start..<min(end,duration))
+    }
+    return (RegionVoices(spans:spans,source:stemRegions == nil ? "4/4 voice analysis" : "separated vocal stem"),duration)
   }
 
   private static func rounded(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }

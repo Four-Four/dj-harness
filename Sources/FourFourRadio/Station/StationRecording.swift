@@ -16,7 +16,14 @@ import SwiftUI
   @Published var receipt: Receipt?
   var duration: Double { writer.duration }
 
-  init(_ writer: RadioMixRecorder) { self.writer = writer }
+  private let log: PerformanceLog?
+  var library: URL? {
+    didSet {
+      // Keep writing the WAV, but never register one library's audio in another.
+      if active != nil && oldValue != library { log?.finish(success:false) }
+    }
+  }
+  init(_ writer: RadioMixRecorder, log: PerformanceLog? = nil) { self.writer = writer; self.log = log }
 
   func toggle(in directory: URL? = nil) {
     if active != nil { stop() } else { start(in:directory) }
@@ -35,6 +42,7 @@ import SwiftUI
       date.locale = Locale(identifier:"en_US_POSIX")
       date.dateFormat = "yyyy-MM-dd HH.mm.ss"
       let url = folder.appendingPathComponent(RadioIdentity.folder + " \(date.string(from:Date())) \(UUID().uuidString.prefix(6)).wav")
+      log?.begin(url,library:library)
       try writer.start(at:url,rate:MixDeck.hz,onFirstWrite:{ [weak self] in
         DispatchQueue.main.async { [weak self] in
           guard self?.active == url else { return }
@@ -46,6 +54,7 @@ import SwiftUI
       armed = true
       active = url
     } catch {
+      log?.finish(success:false)
       receipt = .init(url:nil,error:error.localizedDescription)
     }
   }
@@ -63,6 +72,7 @@ import SwiftUI
     // Start and finish arrive in file-queue order, including when Stop
     // itself drains the first buffer. Never offer a file for an unused arm.
     let captured = !armed
+    log?.finish(success:captured && error == nil)
     saving = false
     armed = false
     active = nil
@@ -70,7 +80,7 @@ import SwiftUI
   }
 
   func finishBeforeQuit() {
-    if active != nil { writer.finishBeforeQuit() }
+    if active != nil { writer.finishBeforeQuit(); log?.finish(success:writer.duration > 0,wait:true) }
   }
 }
 

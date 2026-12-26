@@ -199,6 +199,10 @@ struct VerifiedMixTests {
         let loopRow = try #require(display.channels.last)
         #expect(loopRow.title == c.title && loopRow.loop == 4)
         #expect(display.count == (i == 1 ? 2 : 3))
+        var head = Playhead(song:a,incoming:b)
+        head.attachRenderedDecks(display,loop:layer)
+        let presented = head.presentedSources(frames:Int(block.frameLength))
+        #expect(presented.ids == (i == 1 ? [a.id,b.id] : [a.id,b.id,c.id]))
         if i != 1 {
           let owns = swap && i == 44
           #expect(loopRow.peak > 0)

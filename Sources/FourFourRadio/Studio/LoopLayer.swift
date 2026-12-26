@@ -2,7 +2,7 @@ import Foundation
 
 /// A third deck is bounced on the audition worker. The producer only indexes
 /// immutable stereo PCM. A loop never enters the queue or consumes a radio slot.
-struct LoopRequest: Sendable {
+struct LoopRequest: Codable, Sendable {
   let id: String
   let start: Double
   let beats: Int

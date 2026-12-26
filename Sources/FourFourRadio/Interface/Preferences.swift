@@ -533,6 +533,7 @@ struct Preferences: View {
         .help(analysingLibrary ? "Wait for library analysis to finish." :
           "Reload the selected source without interrupting playback or changing the queue.")
       }
+      PassageScanControl(scan:station.passageScan)
       Divider()
       if station.usingFolder {
         locationRow("Audio folder", station.musicFolderLocation) { station.chooseSource(folder: true) }
@@ -864,5 +865,20 @@ private struct DJLimits: View {
   }
   private func normalize() {
     settings.requests = String(min(200, max(2, Int(settings.requests) ?? 12)))
+  }
+}
+
+private struct PassageScanControl: View {
+  @ObservedObject var scan: PassageScan
+  var body: some View {
+    HStack {
+      VStack(alignment:.leading,spacing:4) {
+        Text("Index musical passages")
+        Text(scan.status).font(.caption).foregroundStyle(.secondary)
+      }
+      Spacer()
+      Toggle("Index musical passages",isOn:$scan.enabled).labelsHidden().toggleStyle(.switch)
+        .help("Analyse local audio in the background. Switching off pauses analysis and keeps saved results.")
+    }
   }
 }

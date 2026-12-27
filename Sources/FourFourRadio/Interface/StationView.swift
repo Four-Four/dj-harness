@@ -9,6 +9,7 @@ struct StationView: View {
   @StateObject private var prompt = PromptDictation()
   @State private var lines: [ChatLine] = []
   @State private var working = false
+  @State private var opening = false
   @State private var question: DJResearchBudget.Question?
   @State private var issue: String?
   @State private var model = ""
@@ -76,6 +77,7 @@ struct StationView: View {
     }
     .onReceive(station.researchBudget.$question.removeDuplicates()) { question = $0 }
     .onReceive(station.$working.removeDuplicates()) { working = $0 }
+    .onReceive(station.work.$opening.map { $0 != nil }.removeDuplicates()) { opening = $0 }
     .onReceive(station.$issue.removeDuplicates()) { issue = $0 }
     .onReceive(station.$model.removeDuplicates()) { model = $0 }
     .onReceive(station.$indexing.removeDuplicates()) { indexing = $0 }
@@ -139,7 +141,7 @@ struct StationView: View {
           }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
-        StationThread(lines: lines, working: working, log: station.conversations.playback,
+        StationThread(lines: lines, working: working && !opening, log: station.conversations.playback,
                       mixPreferences: station.mixPreferences, question: question, review: review, answer: station.answerResearch) {
           showActivity()
         }
@@ -161,6 +163,9 @@ struct StationView: View {
             Button { station.issue = nil } label: { Image(systemName: "xmark") }
               .buttonStyle(.plain).accessibilityLabel("Dismiss error")
           }.font(.callout).padding(.horizontal, 5)
+        }
+        if working && opening && question == nil {
+          PlanningStatus(work:station.work,show:showActivity)
         }
         ChatComposer(prompt: prompt, working: working && question == nil, asking: question != nil, send: station.send, stop: station.stopDJ)
       }.frame(maxWidth: StationLayout.column).padding(.horizontal, StationLayout.margin)

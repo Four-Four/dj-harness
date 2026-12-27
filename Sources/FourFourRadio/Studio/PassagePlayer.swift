@@ -200,6 +200,8 @@ final class PassagePlayer {
   }
 
   let score: DeckPassage
+  // Resolve instrument credits once. A block only gathers the active parts.
+  let sourceIDs: [[String]]
   private let voices: [Voice]
   private let changes: [Int]
   private var bus: ChannelEffects?
@@ -279,6 +281,7 @@ final class PassagePlayer {
 
   init(_ score: DeckPassage) throws {
     self.score = score
+    sourceIDs = score.clips.map { $0.sample?.cut.trackIDs ?? [$0.song.id] }
     let scale = score.beat*MixDeck.hz
     total = Int((Double(score.draft.length)*scale).rounded())
     usesKeys = score.clips.contains { $0.part.duck != nil }

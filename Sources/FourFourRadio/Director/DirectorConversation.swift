@@ -81,6 +81,10 @@ struct DirectorMessage: Identifiable, Sendable {
       case "fresh_context": text = args["handoff"] as? String ?? raw
       case "request_stems":
         text = (args["ids"] as? [String] ?? [args["id"] as? String ?? ""]).map(track).joined(separator:"\n")
+      case "groovebox":
+        let label = args["name"] as? String ?? args["based_on"] as? String ?? "Browse instruments"
+        let lanes = (args["lanes"] as? [Object] ?? []).compactMap { $0["name"] as? String }
+        text = ([label] + lanes).joined(separator:" · ")
       case "sample_bank":
         if let id = args["id"] as? String {
           text = (args["name"] as? String ?? "Cut") + " · " + track(id)

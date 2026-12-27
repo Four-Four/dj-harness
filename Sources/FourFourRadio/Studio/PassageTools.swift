@@ -50,7 +50,7 @@ extension Director {
   func passageTools(audio: Bool, live: Bool, stems: Bool = false) -> [Object] {
     let id: Object = ["type":"string"]
     var tools = [
-      sampleTool(audio:audio),
+      sampleTool(audio:audio), grooveboxTool(),
       tool("check_handoff","Measure a prepared passage locally. Start a few beats before the handoff. Returns the same attack measurements as rehearsal without sending audio. No change to playback.",
         ["passage":id,"beat":["type":"number","minimum":0] as Object,"seconds":["type":"integer","minimum":1,"maximum":12] as Object],
         ["passage","beat","seconds"]),
@@ -177,6 +177,11 @@ final class PassageStudio {
     if let recalled {
       sources.formUnion(recalled.draft.parts.map(\.id))
       for cut in recalled.cuts where pads[cut.key] == nil && draft.parts.contains(where: { $0.sampler?.key == cut.key }) {
+        if cut.isInstrument {
+          let songs = instrumentSources(cut,library:library,active:active)
+          pads[cut.key] = try await Self.prepare { try RadioSample.instrument(cut,songs:songs) }
+          continue
+        }
         if cut.masterIDs != nil {
           _ = try await pad(cut.key,library:library,active:active)
           continue
@@ -189,6 +194,10 @@ final class PassageStudio {
     }
     var songs = [String:Song]()
     for part in draft.parts {
+      if let key = part.sampler?.key, let cut = pads[key]?.cut, cut.isInstrument {
+        songs.merge(instrumentSources(cut,library:library,active:active),uniquingKeysWith:{ a,_ in a })
+        continue
+      }
       guard part.sampler != nil || known(part.id) || sources.contains(part.id), let s = active[part.id] ?? library.byID[part.id],
             part.lead_beat == nil || library.material[part.id] == nil else {
         throw PlayerIssue("Use known recording IDs. Stems, samples and DJ tools are layers only.")
@@ -196,7 +205,14 @@ final class PassageStudio {
       songs[s.id] = s
     }
     let key = prefix + "-\(drafts.count+1)"
-    let samples = pads
+    // Keep rendered versions from the previous draft when only controls
+    // changed. resolve rebuilds their timing if the new anchor has a new BPM.
+    var samples = pads
+    if let id = args["based_on"] as? String, let base = drafts[id] {
+      for clip in base.clips {
+        if let sample = clip.sample, sample.cut.loop != nil { samples[sample.cut.key] = sample }
+      }
+    }
     var plan = try await Self.prepare { try DeckPassage.resolve(key,draft,songs:songs,samples:samples) }
     plan.chatCues = chat.cues(args["chat_cues"],beats:draft.length)
     try Task.checkCancellation()
@@ -253,6 +269,9 @@ extension PassageStudio {
       let edit = try JSONDecoder().decode(DelayEdit.self,from:JSONSerialization.data(withJSONObject:args))
       try edit.validate()
       return (await control(.delay(edit)),nil)
+    }
+    if name == "groovebox" {
+      return (try await groovebox(args,library:library,active:active),nil)
     }
     if name == "sample_bank" {
       return try await samples(args,library:library,active:active,allowance:allowance,known:known)
@@ -329,7 +348,7 @@ extension PassageStudio {
     guard let audio else { return (try Director.json(result),nil) }
     result["seconds_left"] = allowance-seconds
     result["clip"] = "next reply"
-    let ids = Array(Set(score.clips.flatMap { $0.sample?.cut.masterIDs ?? [$0.song.id] })).sorted()
+    let ids = Array(Set(score.clips.flatMap { $0.sample?.cut.trackIDs ?? [$0.song.id] })).sorted()
     let label = "\(score.summary) · \(seconds)s from beat \(beat)"
     let clip = AudioComparison.Passage(label:label,display:label,seconds:seconds,part:audio,
       trackIDs:ids,evidence:"Passage rehearsal \(key), beat \(beat), \(seconds)s")

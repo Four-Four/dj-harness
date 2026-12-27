@@ -6,7 +6,7 @@ import Foundation
 /// request-count permission remains available for plans and unpriced models.
 @MainActor final class DJSpending: ObservableObject {
   enum Policy: String, CaseIterable {
-    case local, background, radio, discovery, extended, tenDollars, twentyDollars, manual
+    case local, background, radio, discovery, extended, tenDollars, twentyDollars, thirtyDollars, manual
     var limit: Double? {
       switch self {
       case .local: 0
@@ -16,6 +16,7 @@ import Foundation
       case .extended: 5
       case .tenDollars: 10
       case .twentyDollars: 20
+      case .thirtyDollars: 30
       case .manual: nil
       }
     }

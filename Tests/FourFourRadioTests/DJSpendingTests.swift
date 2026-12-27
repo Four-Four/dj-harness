@@ -59,9 +59,10 @@ import Testing
     let ledger = DJSpending(defaults)
     ledger.configure(.openAI, model, .apiKey)
     let dollar = makeUsage(125_000)
-    for amount in [10.0, 20.0] {
+    for amount in [10.0, 20.0, 30.0] {
       let policy = try #require(DJSpending.Policy.allCases.first { $0.limit == amount })
       ledger.set(policy)
+      #expect(policy.label == DJSpending.usd(amount) + " / hour")
       #expect(ledger.available == 10 && ledger.mayStart)
       for _ in 0..<10 {
         let request = try ledger.reserve(inputBytes:3000, audioSeconds:0, web:false, provider:.openAI, model:model)
@@ -163,7 +164,7 @@ import Testing
     #expect(visit.replyOnly && count == 3 && abs(ledger.spent - 0.036) < 0.00001)
   }
 
-  @Test(arguments:[2.0, 10.0, 20.0])
+  @Test(arguments:[2.0, 10.0, 20.0, 30.0])
   func hourlyMessagesIgnoreTheManualRequestCount(amount: Double) async throws {
     let defaults = try store()
     defer { defaults.removePersistentDomain(forName:domain) }

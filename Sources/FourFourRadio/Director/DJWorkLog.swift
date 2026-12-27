@@ -73,6 +73,7 @@ struct DJWork: Identifiable, Codable {
     case "list_tracks", "search_library", "browse_library": label = "Library search"
     case "request_stems": label = "Stem preparation"
     case "shape_delay": label = "Live dub delay"
+    case "groovebox": label = "Drum machine"
     case "sample_bank": label = "Sampler"
     case "layer_sources": label = "Layer sources"
     case "compose_passage": label = "Deck arrangement"
@@ -107,6 +108,46 @@ struct DJWork: Identifiable, Codable {
 @MainActor final class DJWorkLog: ObservableObject {
   @Published private(set) var history: [DJWork]
   @Published private(set) var current: DJWork?
+  @Published private(set) var opening: OpeningPlan?
+  private var lookup: Task<Void, Never>?
+  private static let timingsKey = "djOpeningTimes.v1"
+  private var timings: [String:[Double]] {
+    defaults.dictionary(forKey: Self.timingsKey) as? [String:[Double]] ?? [:]
+  }
+
+  func startOpening(_ profile: OpeningPlan.Profile, memory: URL?, starts: [Date]) {
+    guard let item = current, item.kind == .listener else { return }
+    let measured = timings[profile.key] ?? []
+    opening = OpeningPlan(started:item.started,profile:profile,previous:measured)
+    guard measured.count < 3, let memory, starts.count >= 3 else { return }
+    // Backfill only until enough direct timings exist. Do not block the DJ.
+    let task = Task.detached(priority:.utility) {
+      guard FileManager.default.fileExists(atPath:memory.path) else { return [Double]() }
+      return try MusicMemory(memory).openingTimes(starts,profile:profile)
+    }
+    lookup = Task { [weak self] in
+      let previous = try? await withTaskCancellationHandler(operation:{ try await task.value },onCancel:{ task.cancel() })
+      guard let self, !Task.isCancelled, current?.id == item.id, let previous, previous.count >= 3 else { return }
+      opening?.previous = previous
+    }
+  }
+
+  func preparingAudio() {
+    opening?.preparing = true
+    opening?.activity = "Preparing the first track"
+  }
+
+  private func endOpening(save: Bool) {
+    lookup?.cancel()
+    lookup = nil
+    guard let plan = opening else { return }
+    opening = nil
+    let elapsed = Date().timeIntervalSince(plan.started)
+    guard save, (1...1800).contains(elapsed) else { return }
+    var history = timings
+    history[plan.profile.key] = Array(((history[plan.profile.key] ?? []) + [elapsed]).suffix(12))
+    defaults.set(history,forKey:Self.timingsKey)
+  }
   @Published private(set) var receipts: [String] = []
   func playback(_ text: String) {
     let entry = Date().formatted(date:.omitted,time:.standard) + " · " + String(text.prefix(480))
@@ -127,16 +168,19 @@ struct DJWork: Identifiable, Codable {
   }
 
   func begin(_ kind: DJWork.Kind, purpose: String, transcript: @escaping DirectorMessage.Sink) -> DirectorMessage.Sink {
+    endOpening(save:false)
     let id = UUID()
     current = DJWork(id: id, started: Date(), kind: kind, purpose: String(purpose.prefix(600)))
     return { [weak self] message in
       guard let self, self.current?.id == id else { return }
       transcript(message)
       self.current?.record(message)
+      self.opening?.receive(message)
     }
   }
 
   func finish(_ selection: Selection? = nil, queued: [Song] = [], outcome: String? = nil) {
+    endOpening(save:selection != nil && !queued.isEmpty && outcome == nil)
     guard var item = current else { return }
     current = nil
     item.update = selection?.activity ?? String((selection?.reason ?? "").prefix(450))
@@ -162,6 +206,8 @@ struct DJWork: Identifiable, Codable {
   }
 
   func clear() {
+    endOpening(save:false)
+    defaults.removeObject(forKey:Self.timingsKey)
     current = nil
     history = []
     receipts = []

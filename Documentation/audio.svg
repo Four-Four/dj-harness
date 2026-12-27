@@ -1,0 +1,32 @@
+<svg width="900" height="245" viewBox="0 0 900 245" xmlns="http://www.w3.org/2000/svg" role="img"><title>Audio rendering and presentation</title><desc>Audio from a local file goes through decoding and rate adjustment, mixing and an output queue. Presentation advances capture and history. Device gain controls listening volume independently.</desc><rect width="900" height="245" fill="#FFFFFF"/>
+<rect x="4" y="4" width="254" height="79" rx="8" fill="#EDF3F7"/>
+<text x="131.0" y="36" font-family="Arial, Helvetica, sans-serif" font-size="23" fill="#132F44" font-weight="700" text-anchor="middle">Source audio</text>
+<text x="131.0" y="63" font-family="Arial, Helvetica, sans-serif" font-size="19" fill="#435C6D" font-weight="400" text-anchor="middle">Files, stems and cuts</text>
+<rect x="323" y="4" width="254" height="79" rx="8" fill="#EDF3F7"/>
+<text x="450.0" y="36" font-family="Arial, Helvetica, sans-serif" font-size="23" fill="#132F44" font-weight="700" text-anchor="middle">Decode and pace</text>
+<text x="450.0" y="63" font-family="Arial, Helvetica, sans-serif" font-size="19" fill="#435C6D" font-weight="400" text-anchor="middle">PCMReader · TimeStretch</text>
+<rect x="642" y="4" width="254" height="79" rx="8" fill="#132F44"/>
+<text x="769.0" y="36" font-family="Arial, Helvetica, sans-serif" font-size="23" fill="#FFFFFF" font-weight="700" text-anchor="middle">Stereo mix</text>
+<text x="769.0" y="63" font-family="Arial, Helvetica, sans-serif" font-size="19" fill="#D4E6EB" font-weight="400" text-anchor="middle">Pair or passage</text>
+<rect x="642" y="162" width="254" height="79" rx="8" fill="#DEF3EF"/>
+<text x="769.0" y="194" font-family="Arial, Helvetica, sans-serif" font-size="23" fill="#006E6A" font-weight="700" text-anchor="middle">Output queue</text>
+<text x="769.0" y="221" font-family="Arial, Helvetica, sans-serif" font-size="19" fill="#165550" font-weight="400" text-anchor="middle">48 kHz stereo blocks</text>
+<rect x="323" y="162" width="254" height="79" rx="8" fill="#DEF3EF"/>
+<text x="450.0" y="194" font-family="Arial, Helvetica, sans-serif" font-size="23" fill="#006E6A" font-weight="700" text-anchor="middle">Presentation</text>
+<text x="450.0" y="221" font-family="Arial, Helvetica, sans-serif" font-size="19" fill="#165550" font-weight="400" text-anchor="middle">Device progress</text>
+<rect x="4" y="162" width="254" height="79" rx="8" fill="#EDF3F7"/>
+<text x="131.0" y="194" font-family="Arial, Helvetica, sans-serif" font-size="23" fill="#132F44" font-weight="700" text-anchor="middle">Capture and log</text>
+<text x="131.0" y="221" font-family="Arial, Helvetica, sans-serif" font-size="19" fill="#435C6D" font-weight="400" text-anchor="middle">Master, WAV and cues</text>
+<path fill="none" stroke="#435C6D" stroke-width="2.7" d="M264 44 L317 44" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path fill="#435C6D" d="M317 44 l-11 -5 l0 10 Z"/>
+<path fill="none" stroke="#435C6D" stroke-width="2.7" d="M583 44 L636 44" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path fill="#435C6D" d="M636 44 l-11 -5 l0 10 Z"/>
+<path fill="none" stroke="#435C6D" stroke-width="2.7" d="M769 89 L769 156" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path fill="#435C6D" d="M769 156 l5 -11 l-10 0 Z"/>
+<path fill="none" stroke="#435C6D" stroke-width="2.7" d="M636 202 L583 202" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path fill="#435C6D" d="M583 202 l11 5 l0 -10 Z"/>
+<path fill="none" stroke="#435C6D" stroke-width="2.7" d="M317 202 L264 202" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path fill="#435C6D" d="M264 202 l11 5 l0 -10 Z"/>
+<text x="748" y="130" font-family="Arial, Helvetica, sans-serif" font-size="19" fill="#435C6D" font-weight="400" text-anchor="end">Buffer</text>
+<text x="6" y="130" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#435C6D" font-weight="400" text-anchor="start">Capture uses the mix before the listener’s volume control.</text>
+</svg>

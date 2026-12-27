@@ -6,6 +6,8 @@ The model can search the library, listen to excerpts, rehearse a blend and chang
 
 To see how it works, start with the [DJ brief](Sources/FourFourRadio/Director/DJTurn.swift), the [tools the model can call](Sources/FourFourRadio/Director/ToolCatalog.swift) or the [architecture diagram](#follow-a-request-through-the-code).
 
+The [technical reference for build 112](Documentation/TechnicalReference.md) covers the model API, playback engine and storage. It includes the tool schemas and a two-deck example with the calls and results from a local test.
+
 ## Build and play
 
 Use macOS 14 or later and a Swift toolchain with Swift Testing. These commands run from the directory that contains this file.
@@ -24,6 +26,10 @@ Read [Privacy and costs](#privacy-and-costs) before connecting a model. A remote
 4. Open **DJ Activity** to see the work behind the music. Try a follow-up such as “What else did you consider for the last transition?” The player can continue while the model thinks.
 
 After you change your collection, select **Settings → Music source → Re-sync rekordbox**. If you use XML, export to the same file first. For an audio folder, select **Rescan folder**. Playback and the queue continue during the update.
+
+## Sampler and drum machine
+
+With **Use analysed mix points** enabled, the DJ can build a pattern from local cuts, drum stems and original sounds, hear a rehearsal where audio is enabled, and revise individual lanes. A pattern plays on channel 5 alongside all four music decks. The [groovebox reference](Documentation/Groovebox.md) gives the tool calls, limits and examples for build 113.
 
 ## Inspect and compare transitions
 

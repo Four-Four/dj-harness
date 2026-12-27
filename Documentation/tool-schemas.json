@@ -1,0 +1,4064 @@
+[
+  {
+    "description": "The local catalogue in compact rows. ID is always included. Default columns are artist and title. Omit filters for all music, or filter on any fields. Arrays mean OR, different fields mean AND. Query searches metadata and descriptions. Default limit 200. Request a larger limit, even the whole catalogue, or page with next_offset. Large results count toward context on subsequent requests. Sorted by ID. You can resume with the same filters and next_offset after reopening an unchanged library.",
+    "name": "list_tracks",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "album": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "artist": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "bpm_max": {
+          "type": "number"
+        },
+        "bpm_min": {
+          "type": "number"
+        },
+        "columns": {
+          "items": {
+            "enum": [
+              "title",
+              "artist",
+              "album",
+              "remixer",
+              "composer",
+              "label",
+              "genre",
+              "playlist",
+              "tag",
+              "key",
+              "year",
+              "bpm",
+              "duration_seconds",
+              "play_count",
+              "rating",
+              "description",
+              "music_tags",
+              "next_tags"
+            ],
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "composer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "count_only": {
+          "type": "boolean"
+        },
+        "genre": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "limit": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "offset": {
+          "type": "integer"
+        },
+        "only_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "playlist": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "query": {
+          "type": "string"
+        },
+        "remixer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "save_as": {
+          "maxLength": 64,
+          "type": "string"
+        },
+        "sound_max": {
+          "additionalProperties": false,
+          "properties": {
+            "bass_weight": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "brightness": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "energy": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "rhythmic_density": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "vocal_fraction": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "sound_min": {
+          "additionalProperties": false,
+          "properties": {
+            "bass_weight": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "brightness": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "energy": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "rhythmic_density": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "vocal_fraction": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "within": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "without": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "year_max": {
+          "type": "integer"
+        },
+        "year_min": {
+          "type": "integer"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Preview an automatic transition in play order using cached analysis. Try mix_intents for either ID and revise them. This changes nothing. Include final directions in choose_tracks.",
+    "name": "preview_transition",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "mix_intents": {
+          "description": "Optional per-record directions in original track seconds. Enter at or after enter_after. Start mixing OUT after play_through and finish by exit_before. preferred_overlap_bars is for this record's exit. Protect passages from overlap and speech. An ID alone clears its directions.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "arrangement": {
+                "description": "Long overlaps. weave introduces hats then trades bass under the outgoing hook. relay hands over the lead first and changes drums later. breakaway clears the low end for a bar before the new phrase. blend is a gentle crossfade. Omit for automatic.",
+                "enum": [
+                  "blend",
+                  "weave",
+                  "relay",
+                  "breakaway"
+                ],
+                "type": "string"
+              },
+              "enter_after": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "exit_before": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "id": {
+                "type": "string"
+              },
+              "play_through": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "preferred_overlap_bars": {
+                "enum": [
+                  16,
+                  32
+                ],
+                "type": "integer"
+              },
+              "protect": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "end": {
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "start": {
+                      "minimum": 0,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 4,
+                "type": "array"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Look up actual metadata names and eligible track counts, optionally within track filters. field is the column to count. matching searches its names. For example, browse artist within genre Techno. Pages report distinct_values and next_offset. Names alone cannot be queued.",
+    "name": "browse_library",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "album": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "artist": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "bpm_max": {
+          "type": "number"
+        },
+        "bpm_min": {
+          "type": "number"
+        },
+        "composer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "field": {
+          "enum": [
+            "title",
+            "artist",
+            "album",
+            "remixer",
+            "composer",
+            "label",
+            "genre",
+            "playlist",
+            "tag",
+            "key"
+          ],
+          "type": "string"
+        },
+        "genre": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "limit": {
+          "maximum": 30,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "matching": {
+          "type": "string"
+        },
+        "offset": {
+          "type": "integer"
+        },
+        "playlist": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "query": {
+          "type": "string"
+        },
+        "remixer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "sound_max": {
+          "additionalProperties": false,
+          "properties": {
+            "bass_weight": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "brightness": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "energy": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "rhythmic_density": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "vocal_fraction": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "sound_min": {
+          "additionalProperties": false,
+          "properties": {
+            "bass_weight": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "brightness": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "energy": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "rhythmic_density": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "vocal_fraction": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "year_max": {
+          "type": "integer"
+        },
+        "year_min": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "field"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Rank all eligible tracks before paging. query requires every word in the combined metadata. Named field filters match text within that field. Arrays mean OR within a field, separate filters mean AND. prefer is a list of optional metadata phrases. target_bpm and sound are soft targets. sound_min and sound_max require measurements in range. All sound values run from 0 to 1. order_by breaks relevance ties. Missing measurements earn no credit. Results include total_matches, tracks with IDs, and next_offset when more exist. Set include_recent only for a named repeat.",
+    "name": "search_library",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "album": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "artist": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "bpm_max": {
+          "type": "number"
+        },
+        "bpm_min": {
+          "type": "number"
+        },
+        "composer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "count_only": {
+          "type": "boolean"
+        },
+        "genre": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "include_recent": {
+          "type": "boolean"
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "limit": {
+          "maximum": 30,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "offset": {
+          "type": "integer"
+        },
+        "only_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "order_by": {
+          "enum": [
+            "relevance",
+            "highest_rated",
+            "least_played",
+            "newest"
+          ],
+          "type": "string"
+        },
+        "playlist": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "prefer": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "query": {
+          "type": "string"
+        },
+        "remixer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "save_as": {
+          "maxLength": 64,
+          "type": "string"
+        },
+        "sound": {
+          "additionalProperties": false,
+          "properties": {
+            "bass_weight": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "brightness": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "energy": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "rhythmic_density": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "vocal_fraction": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "sound_max": {
+          "additionalProperties": false,
+          "properties": {
+            "bass_weight": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "brightness": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "energy": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "rhythmic_density": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "vocal_fraction": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "sound_min": {
+          "additionalProperties": false,
+          "properties": {
+            "bass_weight": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "brightness": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "energy": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "rhythmic_density": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "vocal_fraction": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "target_bpm": {
+          "type": "number"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "within": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "without": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "year_max": {
+          "type": "integer"
+        },
+        "year_min": {
+          "type": "integer"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Explore musical neighbours of a known recording. Routes: explore mixes evidence, notebook follows saved directed pairs, related follows credits, tags and artists, sound compares local audio, detour crosses genres. Supports search filters, prefer, sound, offset and limit.",
+    "name": "explore_connections",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "album": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "artist": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "bpm_max": {
+          "type": "number"
+        },
+        "bpm_min": {
+          "type": "number"
+        },
+        "composer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "genre": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "limit": {
+          "maximum": 30,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "offset": {
+          "type": "integer"
+        },
+        "playlist": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "prefer": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "query": {
+          "type": "string"
+        },
+        "remixer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "route": {
+          "enum": [
+            "explore",
+            "related",
+            "sound",
+            "detour",
+            "notebook"
+          ],
+          "type": "string"
+        },
+        "seed_id": {
+          "type": "string"
+        },
+        "sound": {
+          "additionalProperties": false,
+          "properties": {
+            "bass_weight": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "brightness": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "energy": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "rhythmic_density": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "vocal_fraction": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "sound_max": {
+          "additionalProperties": false,
+          "properties": {
+            "bass_weight": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "brightness": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "energy": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "rhythmic_density": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "vocal_fraction": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "sound_min": {
+          "additionalProperties": false,
+          "properties": {
+            "bass_weight": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "brightness": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "energy": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "rhythmic_density": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "vocal_fraction": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          ]
+        },
+        "year_max": {
+          "type": "integer"
+        },
+        "year_min": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seed_id"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Compare up to four tracks from search results or the currently playing track. Returns saved recording notes and measured audio characteristics, with 4/4 analysis when available and local samples otherwise.",
+    "name": "inspect_tracks",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "ids"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Program up to 15 eligible IDs in order. Use timing now only to start or change tracks immediately on request. Use reason for listener chat. Use reply to keep the queue.",
+    "name": "choose_tracks",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "activity": {
+          "description": "One or two concrete sentences for the public activity panel. What did you find or decide for this set?",
+          "maxLength": 450,
+          "type": "string"
+        },
+        "beatport_url": {
+          "description": "Optional public Beatport track URL found by web search for a recording missing from the library. Opens in a browser.",
+          "type": "string"
+        },
+        "caught_up": {
+          "description": "Wait for a new track or listener direction before researching further.",
+          "type": "boolean"
+        },
+        "check_back": {
+          "additionalProperties": false,
+          "description": "Choose when to return for background research. You can schedule further work on the same track. Describe the purpose for the listener and suggest a reasonable number of model requests for the work. The app asks for permission and counts requests across visits. Routine refills happen automatically.",
+          "properties": {
+            "purpose": {
+              "maxLength": 600,
+              "type": "string"
+            },
+            "seconds": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "suggested_requests": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "seconds",
+            "purpose"
+          ],
+          "type": "object"
+        },
+        "clip_reports": {
+          "additionalProperties": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "description": "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type": "object"
+        },
+        "handovers": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "style": {
+                "enum": [
+                  "automatic",
+                  "cut",
+                  "fade"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "style"
+            ],
+            "type": "object"
+          },
+          "maxItems": 15,
+          "type": "array"
+        },
+        "ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 15,
+          "type": "array"
+        },
+        "mix_intents": {
+          "description": "Optional per-record directions in original track seconds. Enter at or after enter_after. Start mixing OUT after play_through and finish by exit_before. preferred_overlap_bars is for this record's exit. Protect passages from overlap and speech. An ID alone clears its directions.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "arrangement": {
+                "description": "Long overlaps. weave introduces hats then trades bass under the outgoing hook. relay hands over the lead first and changes drums later. breakaway clears the low end for a bar before the new phrase. blend is a gentle crossfade. Omit for automatic.",
+                "enum": [
+                  "blend",
+                  "weave",
+                  "relay",
+                  "breakaway"
+                ],
+                "type": "string"
+              },
+              "enter_after": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "exit_before": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "fx": {
+                "description": "Optional FX for a beat-matched overlap. One lane per channel. at = fraction of entire overlap, 0–1 in order. Replaces all lanes. [] clears.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "channel": {
+                      "enum": [
+                        "outgoing",
+                        "incoming"
+                      ],
+                      "type": "string"
+                    },
+                    "decay_seconds": {
+                      "maximum": 5,
+                      "minimum": 0.4,
+                      "type": "number"
+                    },
+                    "duck": {
+                      "additionalProperties": false,
+                      "description": "Trigger 1 outgoing, 2 incoming, 3 loop.",
+                      "properties": {
+                        "attack_ms": {
+                          "maximum": 100,
+                          "minimum": 1,
+                          "type": "number"
+                        },
+                        "band": {
+                          "enum": [
+                            "kick",
+                            "full"
+                          ],
+                          "type": "string"
+                        },
+                        "depth_db": {
+                          "maximum": 18,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "hold_ms": {
+                          "maximum": 1000,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "release_ms": {
+                          "maximum": 2000,
+                          "minimum": 20,
+                          "type": "number"
+                        },
+                        "source": {
+                          "maximum": 3,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "threshold_db": {
+                          "maximum": -6,
+                          "minimum": -60,
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "source"
+                      ],
+                      "type": "object"
+                    },
+                    "echo_beats": {
+                      "enum": [
+                        0.25,
+                        0.5,
+                        0.75,
+                        1,
+                        1.5,
+                        2
+                      ],
+                      "type": "number"
+                    },
+                    "feedback": {
+                      "maximum": 0.94,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "moves": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "at": {
+                            "maximum": 1,
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "echo": {
+                            "maximum": 1,
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "feedback": {
+                            "maximum": 0.94,
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "feedback_filter": {
+                            "maximum": 1,
+                            "minimum": -1,
+                            "type": "number"
+                          },
+                          "filter": {
+                            "maximum": 1,
+                            "minimum": -1,
+                            "type": "number"
+                          },
+                          "reverb": {
+                            "maximum": 1,
+                            "minimum": 0,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16,
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "channel",
+                    "moves"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 2,
+                "type": "array"
+              },
+              "id": {
+                "type": "string"
+              },
+              "play_through": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "preferred_overlap_bars": {
+                "enum": [
+                  16,
+                  32
+                ],
+                "type": "integer"
+              },
+              "protect": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "end": {
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "start": {
+                      "minimum": 0,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 4,
+                "type": "array"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "mix_question": {
+          "description": "One listener question about the last transition, only when mix_feedback_due is supplied.",
+          "maxLength": 240,
+          "type": "string"
+        },
+        "notebook": {
+          "type": "string"
+        },
+        "queue_action": {
+          "description": "Append after the existing queue or replace upcoming tracks in the order supplied. An active mix always finishes.",
+          "enum": [
+            "append",
+            "replace"
+          ],
+          "type": "string"
+        },
+        "reason": {
+          "description": "Listener chat for this choice. Share the musical idea behind the change when useful, including on refills.",
+          "type": "string"
+        },
+        "set_plan": {
+          "description": "Your plan for future selections. The listener can read it. An empty string clears it.",
+          "type": "string"
+        },
+        "suggested_mix_preferences": {
+          "description": "Only on explicit request to remember a personal mixing preference across sets. Proposed complete defaults shared by all models on this Mac. Exclude technical fixes.",
+          "maxLength": 600,
+          "type": "string"
+        },
+        "timing": {
+          "enum": [
+            "queued",
+            "now"
+          ],
+          "type": "string"
+        },
+        "use_auditions": {
+          "description": "Use these audition IDs from this turn for adjacent pairs in the resulting queue. One version per pair. No need to repeat its settings. Omit to keep the normal plan. Cannot interrupt a mix or move playback backwards.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "use_passages": {
+          "description": "Schedule these prepared passage IDs on consecutive leads in the resulting queue. The player checks the current playhead. Do not also schedule a pair over the same leads.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "type": "array"
+        }
+      },
+      "required": [
+        "ids"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Search your long-term music notes by words in their key, text, tags or source, or by attached track IDs. An empty search shows recent notes. Only the eligible_tracks results can supply new playable IDs.",
+    "name": "recall_notes",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "offset": {
+          "type": "integer"
+        },
+        "query": {
+          "type": "string"
+        },
+        "track_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Create or replace one durable note under a key of your choice. Replacement updates the entire note. Use descriptive tags and a specific source. Attach known track IDs when useful. The listening and preserve tags give a note priority for its recordings. The play-next tag with two IDs in order saves a directed musical connection.",
+    "name": "save_note",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "clip_reports": {
+          "additionalProperties": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "description": "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type": "object"
+        },
+        "key": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "text": {
+          "type": "string"
+        },
+        "track_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "type": "array"
+        }
+      },
+      "required": [
+        "key",
+        "text",
+        "source"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Map a known recording locally. Choose start_seconds (round down to its bar) or start_bar (1 = first downbeat). Up to 64 bars per page, default 16. Includes voice intervals when known, stem balance, phrase and cue details. No audio upload.",
+    "name": "inspect_region",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "bars": {
+          "maximum": 64,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "clip_reports": {
+          "additionalProperties": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "description": "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type": "object"
+        },
+        "group_bars": {
+          "enum": [
+            1,
+            2,
+            4,
+            8
+          ],
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "start_bar": {
+          "maximum": 100000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "start_seconds": {
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Search the local index for 2, 4, 8 or 16 bars. Best matching window per record. percussion favours attacks with little bass. isolated_vocal requires voice evidence and sparse accompaniment. chord is a tentative triad quality. rhythm compares two-bar attacks with reference_id at reference_seconds. Inspect or listen to verify. Partial coverage while indexing.",
+    "name": "find_passages",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "bars": {
+          "enum": [
+            2,
+            4,
+            8,
+            16
+          ],
+          "type": "integer"
+        },
+        "chord": {
+          "enum": [
+            "minor",
+            "major"
+          ],
+          "type": "string"
+        },
+        "clip_reports": {
+          "additionalProperties": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "description": "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type": "object"
+        },
+        "genre": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "percussion",
+            "sustained",
+            "isolated_vocal",
+            "build",
+            "rhythm",
+            "any"
+          ],
+          "type": "string"
+        },
+        "limit": {
+          "maximum": 20,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_bpm": {
+          "type": "number"
+        },
+        "min_bpm": {
+          "type": "number"
+        },
+        "offset": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reference_id": {
+          "type": "string"
+        },
+        "reference_seconds": {
+          "type": "number"
+        },
+        "voice": {
+          "enum": [
+            "present",
+            "absent"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Render 2–4 alternatives locally and return measurements only. Use variants [{passage, beat, edits?},…] or set from and to for all variants and vary pair controls. Empty pair variant = default. Set offset_seconds to compare the same instant. No queue change.",
+    "name": "compare_transitions",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "clip_reports": {
+          "additionalProperties": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "description": "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type": "object"
+        },
+        "from": {
+          "type": "string"
+        },
+        "seconds": {
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "to": {
+          "type": "string"
+        },
+        "variants": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "advance_ms": {
+                "description": "Positive plays incoming earlier.",
+                "maximum": 15,
+                "minimum": -15,
+                "type": "number"
+              },
+              "arrangement": {
+                "description": "Long overlaps. weave introduces hats then trades bass under the outgoing hook. relay hands over the lead first and changes drums later. breakaway clears the low end for a bar before the new phrase. blend is a gentle crossfade. Omit for automatic.",
+                "enum": [
+                  "blend",
+                  "weave",
+                  "relay",
+                  "breakaway"
+                ],
+                "type": "string"
+              },
+              "bass_in": {
+                "maximum": 0.95,
+                "minimum": 0.5,
+                "type": "number"
+              },
+              "bass_out": {
+                "maximum": 0.8,
+                "minimum": 0.2,
+                "type": "number"
+              },
+              "beat": {
+                "type": "number"
+              },
+              "edits": {
+                "description": "Same part edits as compose_passage. Leaves the base intact.",
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "focus": {
+                "enum": [
+                  "bass",
+                  "middle",
+                  "start",
+                  "end"
+                ],
+                "type": "string"
+              },
+              "mix_intents": {
+                "description": "Optional per-record directions in original track seconds. Enter at or after enter_after. Start mixing OUT after play_through and finish by exit_before. preferred_overlap_bars is for this record's exit. Protect passages from overlap and speech. An ID alone clears its directions.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "arrangement": {
+                      "description": "Long overlaps. weave introduces hats then trades bass under the outgoing hook. relay hands over the lead first and changes drums later. breakaway clears the low end for a bar before the new phrase. blend is a gentle crossfade. Omit for automatic.",
+                      "enum": [
+                        "blend",
+                        "weave",
+                        "relay",
+                        "breakaway"
+                      ],
+                      "type": "string"
+                    },
+                    "enter_after": {
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "exit_before": {
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "play_through": {
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "preferred_overlap_bars": {
+                      "enum": [
+                        16,
+                        32
+                      ],
+                      "type": "integer"
+                    },
+                    "protect": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "end": {
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "start": {
+                            "minimum": 0,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "start",
+                          "end"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 4,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 16,
+                "type": "array"
+              },
+              "offset_seconds": {
+                "type": "number"
+              },
+              "passage": {
+                "type": "string"
+              },
+              "style": {
+                "enum": [
+                  "automatic",
+                  "fade",
+                  "cut"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "maxItems": 4,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "seconds",
+        "variants"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Finish without choosing any music. Leaves the queue in place.",
+    "name": "reply",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "activity": {
+          "description": "One or two concrete sentences for the public activity panel. What did you find or decide for this set?",
+          "maxLength": 450,
+          "type": "string"
+        },
+        "caught_up": {
+          "description": "Wait for a new track or listener direction before researching further.",
+          "type": "boolean"
+        },
+        "check_back": {
+          "additionalProperties": false,
+          "description": "Choose when to return for background research. You can schedule further work on the same track. Describe the purpose for the listener and suggest a reasonable number of model requests for the work. The app asks for permission and counts requests across visits. Routine refills happen automatically.",
+          "properties": {
+            "purpose": {
+              "maxLength": 600,
+              "type": "string"
+            },
+            "seconds": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "suggested_requests": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "seconds",
+            "purpose"
+          ],
+          "type": "object"
+        },
+        "clip_reports": {
+          "additionalProperties": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "description": "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type": "object"
+        },
+        "message": {
+          "description": "Chat with the listener. On background visits share a brief musical observation when it adds something to the set.",
+          "type": "string"
+        },
+        "mix_intents": {
+          "description": "Optional per-record directions in original track seconds. Enter at or after enter_after. Start mixing OUT after play_through and finish by exit_before. preferred_overlap_bars is for this record's exit. Protect passages from overlap and speech. An ID alone clears its directions.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "arrangement": {
+                "description": "Long overlaps. weave introduces hats then trades bass under the outgoing hook. relay hands over the lead first and changes drums later. breakaway clears the low end for a bar before the new phrase. blend is a gentle crossfade. Omit for automatic.",
+                "enum": [
+                  "blend",
+                  "weave",
+                  "relay",
+                  "breakaway"
+                ],
+                "type": "string"
+              },
+              "enter_after": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "exit_before": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "fx": {
+                "description": "Optional FX for a beat-matched overlap. One lane per channel. at = fraction of entire overlap, 0–1 in order. Replaces all lanes. [] clears.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "channel": {
+                      "enum": [
+                        "outgoing",
+                        "incoming"
+                      ],
+                      "type": "string"
+                    },
+                    "decay_seconds": {
+                      "maximum": 5,
+                      "minimum": 0.4,
+                      "type": "number"
+                    },
+                    "duck": {
+                      "additionalProperties": false,
+                      "description": "Trigger 1 outgoing, 2 incoming, 3 loop.",
+                      "properties": {
+                        "attack_ms": {
+                          "maximum": 100,
+                          "minimum": 1,
+                          "type": "number"
+                        },
+                        "band": {
+                          "enum": [
+                            "kick",
+                            "full"
+                          ],
+                          "type": "string"
+                        },
+                        "depth_db": {
+                          "maximum": 18,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "hold_ms": {
+                          "maximum": 1000,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "release_ms": {
+                          "maximum": 2000,
+                          "minimum": 20,
+                          "type": "number"
+                        },
+                        "source": {
+                          "maximum": 3,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "threshold_db": {
+                          "maximum": -6,
+                          "minimum": -60,
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "source"
+                      ],
+                      "type": "object"
+                    },
+                    "echo_beats": {
+                      "enum": [
+                        0.25,
+                        0.5,
+                        0.75,
+                        1,
+                        1.5,
+                        2
+                      ],
+                      "type": "number"
+                    },
+                    "feedback": {
+                      "maximum": 0.94,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "moves": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "at": {
+                            "maximum": 1,
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "echo": {
+                            "maximum": 1,
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "feedback": {
+                            "maximum": 0.94,
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "feedback_filter": {
+                            "maximum": 1,
+                            "minimum": -1,
+                            "type": "number"
+                          },
+                          "filter": {
+                            "maximum": 1,
+                            "minimum": -1,
+                            "type": "number"
+                          },
+                          "reverb": {
+                            "maximum": 1,
+                            "minimum": 0,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16,
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "channel",
+                    "moves"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 2,
+                "type": "array"
+              },
+              "id": {
+                "type": "string"
+              },
+              "play_through": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "preferred_overlap_bars": {
+                "enum": [
+                  16,
+                  32
+                ],
+                "type": "integer"
+              },
+              "protect": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "end": {
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "start": {
+                      "minimum": 0,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 4,
+                "type": "array"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "mix_question": {
+          "description": "One listener question about the last transition, only when mix_feedback_due is supplied.",
+          "maxLength": 240,
+          "type": "string"
+        },
+        "notebook": {
+          "type": "string"
+        },
+        "set_plan": {
+          "type": "string"
+        },
+        "suggested_mix_preferences": {
+          "description": "Only on explicit request to remember a personal mixing preference across sets. Proposed complete defaults shared by all models on this Mac. Exclude technical fixes.",
+          "maxLength": 600,
+          "type": "string"
+        },
+        "transport": {
+          "description": "Only on a direct request for this action.",
+          "enum": [
+            "pause",
+            "resume",
+            "skip"
+          ],
+          "type": "string"
+        },
+        "use_auditions": {
+          "description": "Use these audition IDs from this turn for adjacent pairs in the resulting queue. One version per pair. No need to repeat its settings. Omit to keep the normal plan. Cannot interrupt a mix or move playback backwards.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "use_passages": {
+          "description": "Schedule these prepared passage IDs on consecutive leads in the resulting queue. The player checks the current playhead. Do not also schedule a pair over the same leads.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Read the saved_work snapshot from the start of this context. Use next_offset for more. These pairs and note keys were committed since the handover. Older untracked entries may overlap it. Use recall_notes for details.",
+    "name": "review_saved_work",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "offset": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Save any number of directed next-track suggestions with your musical reasons. Use supplied IDs. Repeating a pair updates its reason. Saved pairs become playable connections.",
+    "name": "connect_tracks",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "clip_reports": {
+          "additionalProperties": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "description": "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type": "object"
+        },
+        "pairs": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "pairs"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Save progress for later turns. Replace each supplied note in full. Omit unchanged playback_guide. This does not end the conversation or change the music.",
+    "name": "save_handoff",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "analysis_handoff": {
+          "description": "Where the next analysis should pick up. Include useful note keys or filters and page offsets.",
+          "maxLength": 4000,
+          "type": "string"
+        },
+        "clip_reports": {
+          "additionalProperties": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "description": "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type": "object"
+        },
+        "next_analysis": {
+          "description": "At completion, write 2–4 plain sentences for the listener. Assess coverage and the most useful remaining work, if any. Explain whether more audio would help, what to check and how many minutes to allow.",
+          "maxLength": 900,
+          "type": "string"
+        },
+        "playback_guide": {
+          "description": "How the DJ can find and use your work via recall_notes and explore_connections with route notebook. Sent on every selection.",
+          "maxLength": 2000,
+          "type": "string"
+        },
+        "summary": {
+          "description": "Optional summary for future turns.",
+          "maxLength": 3000,
+          "type": "string"
+        }
+      },
+      "required": [
+        "analysis_handoff"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Continue this run with a temporary handoff. Drops the previous conversation, including large listings and clips. Use save_handoff for future runs.",
+    "name": "fresh_context",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "handoff": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "handoff"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Check genres, saved observations, pair coverage and analysis guidance. Set include_catalog to get full vocabulary and measurement statistics.",
+    "name": "library_coverage",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "include_catalog": {
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Read the latest Mac set in order, 48 cues at a time. Start at cue 1. Follow next_cue. Times mark a lead change or the first signal from a layer. Track tags are data.",
+    "name": "read_set",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "from_cue": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Finish by creating the requested handwritten deck timeline PDF for this set. All cues print automatically. Add optional short musical annotations by cue number. Leave title empty if unnamed. No other actions.",
+    "name": "handwritten_set_notes",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "notes": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "cue": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "text": {
+                "maxLength": 48,
+                "type": "string"
+              }
+            },
+            "required": [
+              "cue",
+              "text"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "title": {
+          "maxLength": 40,
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "List samples, recent_master and saved phrases. For a local library cut use id, name, start_seconds, seconds and optional stem. For master use name, master_beat and beats. Cut length 0.02–8 seconds. No beat snapping.",
+    "name": "sample_bank",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "beats": {
+          "maximum": 40,
+          "minimum": 0,
+          "type": "number"
+        },
+        "bpm": {
+          "maximum": 300,
+          "minimum": 40,
+          "type": "number"
+        },
+        "clip_reports": {
+          "additionalProperties": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "description": "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type": "object"
+        },
+        "groove_key": {
+          "description": "Extract hits from this cut. Include source bpm.",
+          "type": "string"
+        },
+        "hear_key": {
+          "description": "Preview this saved key alone. Costs whole clip seconds rounded up.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "master_beat": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "name": {
+          "maxLength": 40,
+          "type": "string"
+        },
+        "offset": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seconds": {
+          "maximum": 8,
+          "minimum": 0.02,
+          "type": "number"
+        },
+        "start_seconds": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "stem": {
+          "enum": [
+            "vocals",
+            "drums",
+            "instruments",
+            "bass"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Measure a prepared passage locally. Start a few beats before the handoff. Returns the same attack measurements as rehearsal without sending audio. No change to playback.",
+    "name": "check_handoff",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "beat": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "clip_reports": {
+          "additionalProperties": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "description": "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type": "object"
+        },
+        "passage": {
+          "type": "string"
+        },
+        "seconds": {
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "passage",
+        "beat",
+        "seconds"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Find library samples, acapellas, tools or stems by query or tempo. Supply known ids to inspect cached stems for those recordings. Use special material as layers only.",
+    "name": "layer_sources",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "bpm": {
+          "type": "number"
+        },
+        "ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 12,
+          "type": "array"
+        },
+        "query": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Prepare parts with resolved cues. Revise based_on with edits by part (1-based position in that draft). move merges controls at beat or inserts. remove_move deletes by beat. Set duck on the target part to replace its route or remove_duck:true to clear it. Or send replacement parts by deck and optional remove_decks. Revisions return changed parts and next_start. full returns all timing and controls. based_on + full alone reads the draft.",
+    "name": "compose_passage",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "based_on": {
+          "type": "string"
+        },
+        "bus": {
+          "additionalProperties": false,
+          "description": "One shared echo and room for all parts with shared=true. Moves use absolute passage beats.",
+          "properties": {
+            "decay_seconds": {
+              "maximum": 5,
+              "minimum": 0.4,
+              "type": "number"
+            },
+            "echo_beats": {
+              "enum": [
+                0.25,
+                0.5,
+                0.75,
+                1,
+                1.5,
+                2
+              ],
+              "type": "number"
+            },
+            "feedback": {
+              "maximum": 0.94,
+              "minimum": 0,
+              "type": "number"
+            },
+            "moves": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "beat": {
+                    "type": "number"
+                  },
+                  "feedback": {
+                    "maximum": 0.94,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "feedback_filter": {
+                    "maximum": 1,
+                    "minimum": -1,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "beat"
+                ],
+                "type": "object"
+              },
+              "maxItems": 32,
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "chat_cues": {
+          "description": "Short listener chat lines tied to musical moments in this passage. Beat 0 is the start. Leave space between lines. A revision needs its own cues. On schedule_passage this list replaces the draft's cues.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "beat": {
+                "maximum": 767,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "text": {
+                "maxLength": 320,
+                "type": "string"
+              }
+            },
+            "required": [
+              "beat",
+              "text"
+            ],
+            "type": "object"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "clip_reports": {
+          "additionalProperties": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "description": "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type": "object"
+        },
+        "edits": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "advance_ms": {
+                "type": "number"
+              },
+              "cue_seconds": {
+                "type": "number"
+              },
+              "decay_seconds": {
+                "maximum": 5,
+                "minimum": 0.4,
+                "type": "number"
+              },
+              "duck": {
+                "additionalProperties": false,
+                "description": "Trigger from a different channel 1–5.",
+                "properties": {
+                  "attack_ms": {
+                    "maximum": 100,
+                    "minimum": 1,
+                    "type": "number"
+                  },
+                  "band": {
+                    "enum": [
+                      "kick",
+                      "full"
+                    ],
+                    "type": "string"
+                  },
+                  "depth_db": {
+                    "maximum": 18,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "hold_ms": {
+                    "maximum": 1000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "release_ms": {
+                    "maximum": 2000,
+                    "minimum": 20,
+                    "type": "number"
+                  },
+                  "source": {
+                    "maximum": 5,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "threshold_db": {
+                    "maximum": -6,
+                    "minimum": -60,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "source"
+                ],
+                "type": "object"
+              },
+              "echo_beats": {
+                "enum": [
+                  0.25,
+                  0.5,
+                  0.75,
+                  1,
+                  1.5,
+                  2
+                ],
+                "type": "number"
+              },
+              "end": {
+                "type": "integer"
+              },
+              "feedback": {
+                "maximum": 0.94,
+                "minimum": 0,
+                "type": "number"
+              },
+              "lead_beat": {
+                "type": "integer"
+              },
+              "loop_beats": {
+                "type": "integer"
+              },
+              "move": {
+                "additionalProperties": false,
+                "properties": {
+                  "beat": {
+                    "type": "number"
+                  },
+                  "echo": {
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "feedback": {
+                    "maximum": 0.94,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "feedback_filter": {
+                    "maximum": 1,
+                    "minimum": -1,
+                    "type": "number"
+                  },
+                  "filter": {
+                    "maximum": 1,
+                    "minimum": -1,
+                    "type": "number"
+                  },
+                  "gain": {
+                    "type": "number"
+                  },
+                  "high": {
+                    "type": "number"
+                  },
+                  "low": {
+                    "type": "number"
+                  },
+                  "mid": {
+                    "type": "number"
+                  },
+                  "reverb": {
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "beat"
+                ],
+                "type": "object"
+              },
+              "part": {
+                "type": "integer"
+              },
+              "remove_duck": {
+                "description": "True to clear this part's sidechain instead of setting duck.",
+                "type": "boolean"
+              },
+              "remove_move": {
+                "type": "number"
+              },
+              "start": {
+                "type": "integer"
+              },
+              "stem_moves": {
+                "description": "On a record deck including a lead. Requires four aligned stems. Per stem, increasing passage beats. Smooth ramps from gain 1, echo/reverb 0. For initial levels set a move at the part start. Edits replace the whole array, [] clears.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "beat": {
+                      "type": "number"
+                    },
+                    "echo": {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "gain": {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "reverb": {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "stem": {
+                      "enum": [
+                        "drums",
+                        "bass",
+                        "vocals",
+                        "instruments"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "stem",
+                    "beat"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 64,
+                "type": "array"
+              }
+            },
+            "required": [
+              "part"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "full": {
+          "type": "boolean"
+        },
+        "parts": {
+          "description": "Use 1–24 parts for a new score. Parts use [start,end) in beats from 0. One part per record deck at a time. Channel 5 supports four concurrent sample parts. Up to 6 minutes, 120 seconds of loop material before repeats.",
+          "items": {
+            "additionalProperties": false,
+            "description": "Include id and cue_seconds for a recording, or sampler for a saved cut.",
+            "properties": {
+              "advance_ms": {
+                "description": "Positive plays earlier. Omit for first lead.",
+                "maximum": 50,
+                "minimum": -50,
+                "type": "number"
+              },
+              "cue_seconds": {
+                "description": "In the original recording, snapped to nearest beat when synced.",
+                "minimum": 0,
+                "type": "number"
+              },
+              "decay_seconds": {
+                "maximum": 5,
+                "minimum": 0.4,
+                "type": "number"
+              },
+              "deck": {
+                "description": "1–4 records, stems or loops. 5 sampler only.",
+                "maximum": 5,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "duck": {
+                "additionalProperties": false,
+                "description": "Trigger from a different channel 1–5.",
+                "properties": {
+                  "attack_ms": {
+                    "maximum": 100,
+                    "minimum": 1,
+                    "type": "number"
+                  },
+                  "band": {
+                    "enum": [
+                      "kick",
+                      "full"
+                    ],
+                    "type": "string"
+                  },
+                  "depth_db": {
+                    "maximum": 18,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "hold_ms": {
+                    "maximum": 1000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "release_ms": {
+                    "maximum": 2000,
+                    "minimum": 20,
+                    "type": "number"
+                  },
+                  "source": {
+                    "maximum": 5,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "threshold_db": {
+                    "maximum": -6,
+                    "minimum": -60,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "source"
+                ],
+                "type": "object"
+              },
+              "echo_beats": {
+                "enum": [
+                  0.25,
+                  0.5,
+                  0.75,
+                  1,
+                  1.5,
+                  2
+                ],
+                "type": "number"
+              },
+              "end": {
+                "maximum": 768,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "feedback": {
+                "maximum": 0.94,
+                "minimum": 0,
+                "type": "number"
+              },
+              "id": {
+                "type": "string"
+              },
+              "lead_beat": {
+                "description": "Optional queue lead change. Synced full records only, once per ID. First lead starts at 0. Keep each through the next lead and last through the end.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "loop_beats": {
+                "maximum": 64,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "moves": {
+                "description": "Smooth fader, EQ, filter, echo and reverb moves in increasing passage beats. Unspecified controls hold. Defaults gain 1 for leads or 0.35 otherwise, EQ 1, filter 0. Negative low-pass, positive high-pass. Set a move at start for initial values. Return final lead to full and dry.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "beat": {
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "echo": {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "feedback": {
+                      "maximum": 0.94,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "feedback_filter": {
+                      "maximum": 1,
+                      "minimum": -1,
+                      "type": "number"
+                    },
+                    "filter": {
+                      "maximum": 1,
+                      "minimum": -1,
+                      "type": "number"
+                    },
+                    "gain": {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "high": {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "low": {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "mid": {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "reverb": {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "beat"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 32,
+                "type": "array"
+              },
+              "sampler": {
+                "additionalProperties": false,
+                "description": "Use in place of id and cue_seconds for a layer. No lead, loop, sync, stem or advance fields.",
+                "properties": {
+                  "hits": {
+                    "description": "Increasing beats in the pattern.",
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "beat": {
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "duration_beats": {
+                          "maximum": 64,
+                          "minimum": 0.015625,
+                          "type": "number"
+                        },
+                        "from_cycle": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "gate": {
+                          "description": "Length in beats",
+                          "maximum": 64,
+                          "minimum": 0.015625,
+                          "type": "number"
+                        },
+                        "keep_duration": {
+                          "type": "boolean"
+                        },
+                        "note": {
+                          "description": "Note with octave relative to root, in place of pitch.",
+                          "type": "string"
+                        },
+                        "pitch": {
+                          "description": "Semitones",
+                          "maximum": 12,
+                          "minimum": -12,
+                          "type": "integer"
+                        },
+                        "preserve_formants": {
+                          "type": "boolean"
+                        },
+                        "reverse": {
+                          "type": "boolean"
+                        },
+                        "until_cycle": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "velocity": {
+                          "maximum": 1,
+                          "minimum": 0,
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "beat"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 64,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "key": {
+                    "type": "string"
+                  },
+                  "repeat_beats": {
+                    "maximum": 64,
+                    "minimum": 0.25,
+                    "type": "number"
+                  },
+                  "root": {
+                    "description": "Pitch of the cut, e.g. F#3.",
+                    "type": "string"
+                  },
+                  "swing": {
+                    "description": "Delay offbeat sixteenths up to triplet swing.",
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "key"
+                ],
+                "type": "object"
+              },
+              "shared": {
+                "type": "boolean"
+              },
+              "start": {
+                "maximum": 768,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "stem": {
+                "enum": [
+                  "vocals",
+                  "drums",
+                  "instruments",
+                  "bass"
+                ],
+                "type": "string"
+              },
+              "stem_moves": {
+                "description": "On a record deck including a lead. Requires four aligned stems. Per stem, increasing passage beats. Smooth ramps from gain 1, echo/reverb 0. For initial levels set a move at the part start. Edits replace the whole array, [] clears.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "beat": {
+                      "type": "number"
+                    },
+                    "echo": {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "gain": {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "reverb": {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "stem": {
+                      "enum": [
+                        "drums",
+                        "bass",
+                        "vocals",
+                        "instruments"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "stem",
+                    "beat"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 64,
+                "type": "array"
+              },
+              "sync": {
+                "description": "Default true. Pitch locked within ±6%. False plays a texture at native speed and exact cue.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "deck",
+              "start",
+              "end"
+            ],
+            "type": "object"
+          },
+          "maxItems": 24,
+          "minItems": 0,
+          "type": "array"
+        },
+        "recall": {
+          "description": "Use a saved arrangement as base instead of based_on. May supply replacement parts or edits.",
+          "type": "string"
+        },
+        "remove_decks": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "save_as": {
+          "description": "Keep a copy under this name. Replaces the same name. Latest 16 in this chat.",
+          "maxLength": 48,
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "No arguments lists recent master bounds and 10 recordings per offset. Supply seconds for actual presented audio, ending now or at start_seconds + seconds. Recording ID alone lists track changes and times. Add seconds and start_seconds to review that recording. Compare with a passage at beat or audition_id at offset_seconds. For the last played passage, specifying beat without a start time aligns recent audio to that beat. Local measurements by default.",
+    "name": "review_performance",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "audition_id": {
+          "type": "string"
+        },
+        "beat": {
+          "type": "number"
+        },
+        "clip_reports": {
+          "additionalProperties": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "description": "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type": "object"
+        },
+        "listen": {
+          "type": "boolean"
+        },
+        "offset": {
+          "type": "integer"
+        },
+        "offset_seconds": {
+          "type": "number"
+        },
+        "passage": {
+          "type": "string"
+        },
+        "recording": {
+          "type": "string"
+        },
+        "seconds": {
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "start_seconds": {
+          "type": "number"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Persistent per library, across models and chats. Search query with optional offset. Save name + passage, audition_id or sample key (add bpm for groove). Recall by item to prepare a fresh draft, pair or pad. Annotate replaces supplied notes, feedback or adapt fields.",
+    "name": "repertoire",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "search",
+            "save",
+            "recall",
+            "annotate"
+          ],
+          "type": "string"
+        },
+        "adapt": {
+          "type": "string"
+        },
+        "audition_id": {
+          "type": "string"
+        },
+        "bpm": {
+          "type": "number"
+        },
+        "clip_reports": {
+          "additionalProperties": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "description": "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type": "object"
+        },
+        "feedback": {
+          "type": "string"
+        },
+        "item": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
+        "offset": {
+          "type": "integer"
+        },
+        "passage": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Hear the combined decks starting at beat. Try another passage at the same beat to compare. Uses the shared clip allowance.",
+    "name": "rehearse_passage",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "beat": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "clip_reports": {
+          "additionalProperties": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "description": "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type": "object"
+        },
+        "passage": {
+          "type": "string"
+        },
+        "seconds": {
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "passage",
+        "beat",
+        "seconds"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Change a rendering passage at a future whole beat after render_beat. Get its ID and parts from deck_status. Edits use compose_passage part numbers with move, remove_move, end, lead_beat or stem_moves. Targets must follow at_beat. Add layers with add_parts. Or exit_beats alone returns to the current lead over 1–16 beats, before the next lead change.",
+    "name": "revise_passage",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "add_parts": {
+          "description": "Same fields as compose_passage parts. No new leads.",
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "at_beat": {
+          "type": "integer"
+        },
+        "clip_reports": {
+          "additionalProperties": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "description": "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type": "object"
+        },
+        "edits": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "exit_beats": {
+          "type": "integer"
+        },
+        "passage": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "passage",
+        "at_beat"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "During a rendering passage from deck_status, reshape the shared delay or its 1-based private part number. Ramp either or both controls from current values, then hold over the score until changed or finished. Starts on the next unrendered audio. For precise throws plan moves in advance.",
+    "name": "shape_delay",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "beats": {
+          "maximum": 64,
+          "minimum": 0.0625,
+          "type": "number"
+        },
+        "feedback": {
+          "maximum": 0.94,
+          "minimum": 0,
+          "type": "number"
+        },
+        "feedback_filter": {
+          "maximum": 1,
+          "minimum": -1,
+          "type": "number"
+        },
+        "part": {
+          "maximum": 24,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "passage": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "passage"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Check next_start, playing and render positions, queue, scores and receipts. compact omits score details and receipts. Include stem_ids to check readiness without starting jobs.",
+    "name": "deck_status",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "compact": {
+          "type": "boolean"
+        },
+        "stem_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Arm a prepared score now on an existing queued sequence without changing transport. A replacement for the same anchor supersedes a pending score. Set cancel true to remove a pending score by ID.",
+    "name": "schedule_passage",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "cancel": {
+          "type": "boolean"
+        },
+        "chat_cues": {
+          "description": "Short listener chat lines tied to musical moments in this passage. Beat 0 is the start. Leave space between lines. A revision needs its own cues. On schedule_passage this list replaces the draft's cues.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "beat": {
+                "maximum": 767,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "text": {
+                "maxLength": 320,
+                "type": "string"
+              }
+            },
+            "required": [
+              "beat",
+              "text"
+            ],
+            "type": "object"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "clip_reports": {
+          "additionalProperties": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "description": "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type": "object"
+        },
+        "passage": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "passage"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Prepare vocals, drums, bass and instruments locally for known id or ids. Reuse cached parts. check_only reads status without starting work.",
+    "name": "request_stems",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "check_only": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Hear a mixed excerpt of two supplied IDs. Use the scheduled blend or try a variation. Wait for the clip in the next response before choosing.",
+    "name": "audition_transition",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "advance_ms": {
+          "description": "Optional DJ adjustment after automatic alignment. Positive plays the incoming attack earlier. Compare the same passage.",
+          "maximum": 15,
+          "minimum": -15,
+          "type": "number"
+        },
+        "arrangement": {
+          "description": "Long overlaps. weave introduces hats then trades bass under the outgoing hook. relay hands over the lead first and changes drums later. breakaway clears the low end for a bar before the new phrase. blend is a gentle crossfade. Omit for automatic.",
+          "enum": [
+            "blend",
+            "weave",
+            "relay",
+            "breakaway"
+          ],
+          "type": "string"
+        },
+        "based_on": {
+          "description": "A delivered audition ID from this turn. Keep its performance and change only the requested controls. Omit when changing cues or handover style.",
+          "type": "string"
+        },
+        "bass_in": {
+          "description": "Fraction when incoming bass begins returning. Defaults depend on the arrangement. Must be at or after bass_out.",
+          "maximum": 0.95,
+          "minimum": 0.5,
+          "type": "number"
+        },
+        "bass_out": {
+          "description": "Fraction of overlap when outgoing bass reaches full cut. Defaults depend on the arrangement.",
+          "maximum": 0.8,
+          "minimum": 0.2,
+          "type": "number"
+        },
+        "clip_reports": {
+          "additionalProperties": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "description": "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type": "object"
+        },
+        "focus": {
+          "description": "Center the clip on this part. Default bass targets the loop takeover if set, otherwise the incoming bass return.",
+          "enum": [
+            "start",
+            "middle",
+            "bass",
+            "end"
+          ],
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "fx": {
+          "description": "Optional FX for a beat-matched overlap. One lane per channel. at = fraction of entire overlap, 0–1 in order. Replaces all lanes. [] clears.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "channel": {
+                "enum": [
+                  "outgoing",
+                  "incoming",
+                  "loop"
+                ],
+                "type": "string"
+              },
+              "decay_seconds": {
+                "maximum": 5,
+                "minimum": 0.4,
+                "type": "number"
+              },
+              "duck": {
+                "additionalProperties": false,
+                "description": "Trigger 1 outgoing, 2 incoming, 3 loop.",
+                "properties": {
+                  "attack_ms": {
+                    "maximum": 100,
+                    "minimum": 1,
+                    "type": "number"
+                  },
+                  "band": {
+                    "enum": [
+                      "kick",
+                      "full"
+                    ],
+                    "type": "string"
+                  },
+                  "depth_db": {
+                    "maximum": 18,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "hold_ms": {
+                    "maximum": 1000,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "release_ms": {
+                    "maximum": 2000,
+                    "minimum": 20,
+                    "type": "number"
+                  },
+                  "source": {
+                    "maximum": 3,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "threshold_db": {
+                    "maximum": -6,
+                    "minimum": -60,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "source"
+                ],
+                "type": "object"
+              },
+              "echo_beats": {
+                "enum": [
+                  0.25,
+                  0.5,
+                  0.75,
+                  1,
+                  1.5,
+                  2
+                ],
+                "type": "number"
+              },
+              "feedback": {
+                "maximum": 0.94,
+                "minimum": 0,
+                "type": "number"
+              },
+              "moves": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "echo": {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "feedback": {
+                      "maximum": 0.94,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "feedback_filter": {
+                      "maximum": 1,
+                      "minimum": -1,
+                      "type": "number"
+                    },
+                    "filter": {
+                      "maximum": 1,
+                      "minimum": -1,
+                      "type": "number"
+                    },
+                    "reverb": {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "at"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "channel",
+              "moves"
+            ],
+            "type": "object"
+          },
+          "maxItems": 3,
+          "type": "array"
+        },
+        "loop": {
+          "additionalProperties": false,
+          "description": "For a new loop supply id, start_seconds, beats, from_bar and until_bar. EQ defaults to 0/0.72/1. With based_on omit id to edit only the supplied fields. The player checks for repeating attacks, grid deviations under 8 ms, a playback rate of 0.94–1.06 and a loop duration of 0.5–8 seconds at the mix tempo.",
+          "properties": {
+            "bass_swap": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "from_bar": {
+                      "maximum": 63,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "until_bar": {
+                      "maximum": 64,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "from_bar",
+                    "until_bar"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional [from_bar,until_bar) within the loop, in overlap bars. Main lows yield to the loop. Loop low defaults to 1 here and is cut outside. Use null to undo the swap. Without a swap the loop EQ is independent of the main records."
+            },
+            "beats": {
+              "enum": [
+                4,
+                8
+              ],
+              "type": "integer"
+            },
+            "from_bar": {
+              "description": "First overlap bar to play, counting from 0.",
+              "maximum": 63,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "high": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "id": {
+              "description": "A supplied recording ID distinct from both main tracks.",
+              "type": "string"
+            },
+            "level": {
+              "description": "Overall loop gain. Default 0.25.",
+              "maximum": 1,
+              "minimum": 0.05,
+              "type": "number"
+            },
+            "low": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "mid": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "start_seconds": {
+              "description": "The player needs a grid downbeat within 2 seconds of this cue and enough beats to finish the loop. Leave the loop plus 20 ms clear of protected passages and the file end.",
+              "maximum": 86400,
+              "minimum": 0,
+              "type": "number"
+            },
+            "until_bar": {
+              "description": "Exclusive end within the overlap. Allow at least one complete loop, 1 bar for 4 beats or 2 bars for 8 beats.",
+              "maximum": 64,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "mix_intents": {
+          "description": "Optional per-record directions in original track seconds. Enter at or after enter_after. Start mixing OUT after play_through and finish by exit_before. preferred_overlap_bars is for this record's exit. Protect passages from overlap and speech. An ID alone clears its directions.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "arrangement": {
+                "description": "Long overlaps. weave introduces hats then trades bass under the outgoing hook. relay hands over the lead first and changes drums later. breakaway clears the low end for a bar before the new phrase. blend is a gentle crossfade. Omit for automatic.",
+                "enum": [
+                  "blend",
+                  "weave",
+                  "relay",
+                  "breakaway"
+                ],
+                "type": "string"
+              },
+              "enter_after": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "exit_before": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "id": {
+                "type": "string"
+              },
+              "play_through": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "preferred_overlap_bars": {
+                "enum": [
+                  16,
+                  32
+                ],
+                "type": "integer"
+              },
+              "protect": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "end": {
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "start": {
+                      "minimum": 0,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 4,
+                "type": "array"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "offset_seconds": {
+          "description": "Optional clip start relative to the start of the blend. Overrides focus.",
+          "type": "number"
+        },
+        "remove_loop": {
+          "description": "Remove the third deck from a previous take. Omit loop when true.",
+          "type": "boolean"
+        },
+        "seconds": {
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "style": {
+          "enum": [
+            "automatic",
+            "fade",
+            "cut"
+          ],
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "seconds"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Find gridded DJ tools and stems near the overlap tempo. Use the outgoing BPM as target_bpm. Results supply IDs for the loop field in audition_transition. The player checks the exact passage during audition.",
+    "name": "find_loop_sources",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "target_bpm": {
+          "maximum": 300,
+          "minimum": 40,
+          "type": "number"
+        }
+      },
+      "required": [
+        "target_bpm"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "description": "Hear a mono passage of a supplied track once. Choose any start in seconds and a duration of 1–12 seconds. Up to 72 seconds per request within the listener's allowance. Retain useful observations in text before asking for more.",
+    "name": "listen",
+    "parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "clip_reports": {
+          "additionalProperties": {
+            "maxLength": 240,
+            "type": "string"
+          },
+          "description": "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type": "object"
+        },
+        "id": {
+          "type": "string"
+        },
+        "seconds": {
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "start_seconds": {
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "start_seconds",
+        "seconds"
+      ],
+      "type": "object"
+    },
+    "strict": false,
+    "type": "function"
+  },
+  {
+    "type": "web_search"
+  }
+]

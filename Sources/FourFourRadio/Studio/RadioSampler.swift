@@ -1,7 +1,7 @@
 import AVFoundation
 import RadioBackend
 
-// A saved pad is an edit decision, never a path supplied by the model.
+// Saved pads contain source edits or instrument recipes, never model-supplied paths.
 // Library cuts reopen from their source. Master cuts stay in RAM unless saved to repertoire.
 final class RadioSampleBank: @unchecked Sendable {
   struct Cut: Codable, Equatable, Sendable {
@@ -13,6 +13,14 @@ final class RadioSampleBank: @unchecked Sendable {
     let size: Int?
     let title, artist: String
     var masterIDs: [String]?
+    var patch: DrumPatch?
+    var loop: DrumLoop?
+
+    var isInstrument: Bool { patch != nil || loop != nil }
+    var trackIDs: [String] {
+      if let loop { return Array(Set(loop.sources.filter { $0.patch == nil }.map(\.id))).sorted() }
+      return masterIDs ?? (patch == nil ? [id] : [])
+    }
 
     var info: Object {
       var row: Object = ["key":key,"name":name,"id":id,"start_seconds":start_seconds,
@@ -20,6 +28,16 @@ final class RadioSampleBank: @unchecked Sendable {
       if let masterIDs {
         row["master_ids"] = masterIDs
         row["temporary"] = true
+      }
+      if isInstrument {
+        row["id"] = nil
+        row["kind"] = loop == nil ? "patch" : "pattern"
+        row["source_ids"] = trackIDs
+        if let loop {
+          row["beats"] = loop.beats
+          row["bpm"] = loop.bpm
+          row["lanes"] = loop.lanes.map(\.name)
+        }
       }
       row["stem"] = stem
       return row
@@ -98,6 +116,7 @@ struct RadioSample: Sendable {
   let frames: [SIMD2<Float>]
   let peak: Float
   let duration: Double
+  var rhythm: DrumLoop.Rhythm?
 
   static func read(_ song: Song, name: String, stem: String?, start: Double, seconds: Double,
                    saved: Cut? = nil, stems: (URL)->[String:URL] = { StemSeparationService.radioStems(for:$0) }) throws -> Self {
@@ -166,8 +185,15 @@ struct RadioSample: Sendable {
     return Self(cut:cut,frames:audio,peak:peak,duration:duration)
   }
 
-  func preview(allowance: Int) throws -> AudioComparison.Passage {
-    let seconds = Int(ceil(cut.seconds))
+  func preview(allowance: Int, offset: Double = 0, length: Double? = nil) throws -> AudioComparison.Passage {
+    guard (0..<cut.seconds).contains(offset), length.map({ (0.02...12).contains($0) }) ?? true else {
+      throw PlayerIssue("Choose a preview start inside this sample and a length of 0.02–12 seconds.")
+    }
+    let start = Int((offset*MixDeck.hz).rounded())
+    let span = min(cut.seconds-offset,length ?? 12)
+    let finish = min(frames.count,start+Int((span*MixDeck.hz).rounded()))
+    guard finish > start else { throw PlayerIssue("Choose an earlier preview start.") }
+    let seconds = Int(ceil(span))
     guard seconds <= allowance,
           let format = AVAudioFormat(standardFormatWithSampleRate:MixDeck.hz,channels:2),
           let pcm = AVAudioPCMBuffer(pcmFormat:format,frameCapacity:UInt32(seconds*48000)),
@@ -178,14 +204,14 @@ struct RadioSample: Sendable {
     // previews never disclose the recording beyond the chosen cut.
     pcm.frameLength = pcm.frameCapacity
     for i in 0..<Int(pcm.frameLength) {
-      let x = i < frames.count ? frames[i] : .zero
+      let x = start+i < finish ? frames[start+i] : .zero
       data[0][i] = x.x
       data[1][i] = x.y
     }
-    let label = "Sample \(cut.key) · \(cut.name) · \(cut.title) · \(cut.stem ?? "full")"
+    let label = "Sample \(cut.key) · \(cut.name) · \(cut.title) · \(cut.stem ?? "full") · \(span)s at +\(offset)s"
     return AudioComparison.Passage(label:label,display:label,seconds:seconds,
-      part:try AudioComparison.encode(pcm,seconds:seconds),trackIDs:cut.masterIDs ?? [cut.id],
-      evidence:"\(label), \(cut.seconds)s from \(cut.start_seconds)s")
+      part:try AudioComparison.encode(pcm,seconds:seconds),trackIDs:cut.trackIDs,
+      evidence:"\(label), \(span)s from \(cut.start_seconds+offset)s")
   }
 }
 

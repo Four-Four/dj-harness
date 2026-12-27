@@ -1226,6 +1226,9 @@ private struct Journal: Codable {
     if DescriptionEffort.choices(provider: director.provider, model: director.model).contains(effort) {
       director.descriptionEffort = effort
     }
+    if listenerTurn && !audio.playing {
+      work.startOpening(.init(director), memory: catalog.memoryURL, starts: setArchive.sets.map(\.date))
+    }
     let limit = spending.metered ? 0 : analysisSettings.options(canSendClips: false).replies
     let seekToken = audio.lastSeek, play = audio.head.playID, anchors = audio.passageOrigin
     let turn = DJTurn(messages: lines, playing: audio.playing,
@@ -1294,6 +1297,7 @@ private struct Journal: Codable {
         var update = liveQueue()
         var prepared: MixDeck?
         if let candidate = update.replacement {
+          work.preparingAudio()
           prepared = try await Task.detached(priority: .userInitiated) { try MixDeck(candidate) }.value
           guard token == version, !Task.isCancelled else { return }
           update = liveQueue()

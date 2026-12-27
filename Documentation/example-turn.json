@@ -1,0 +1,180 @@
+[
+  {
+    "arguments": {
+      "limit": 3,
+      "query": "B"
+    },
+    "name": "search_library",
+    "result": {
+      "total_matches": 1,
+      "tracks": [
+        {
+          "artist": "",
+          "bpm": 120,
+          "duration_seconds": 22,
+          "id": "B",
+          "title": "B"
+        }
+      ]
+    }
+  },
+  {
+    "arguments": {
+      "parts": [
+        {
+          "cue_seconds": 2,
+          "deck": 1,
+          "end": 12,
+          "id": "A",
+          "lead_beat": 0,
+          "moves": [
+            {
+              "beat": 4,
+              "low": 1
+            },
+            {
+              "beat": 8,
+              "low": 0
+            }
+          ],
+          "start": 0
+        },
+        {
+          "cue_seconds": 2,
+          "deck": 2,
+          "end": 20,
+          "id": "B",
+          "lead_beat": 8,
+          "moves": [
+            {
+              "beat": 4,
+              "gain": 0,
+              "low": 0
+            },
+            {
+              "beat": 8,
+              "gain": 1,
+              "low": 0
+            },
+            {
+              "beat": 10,
+              "low": 1
+            }
+          ],
+          "start": 4
+        }
+      ]
+    },
+    "name": "compose_passage",
+    "result": {
+      "beats": 20,
+      "bpm": 120,
+      "chat_beats": [],
+      "handoff_checks": [
+        {
+          "beat": 8,
+          "duck_routes": [],
+          "possible_drum_parts_pct": [
+            {
+              "deck": 1,
+              "fader": 100,
+              "low": 0,
+              "part": 1
+            },
+            {
+              "deck": 2,
+              "fader": 100,
+              "low": 0,
+              "part": 2
+            }
+          ]
+        },
+        {
+          "beat": 10,
+          "duck_routes": [],
+          "possible_drum_parts_pct": [
+            {
+              "deck": 1,
+              "fader": 100,
+              "low": 0,
+              "part": 1
+            },
+            {
+              "deck": 2,
+              "fader": 100,
+              "part": 2
+            }
+          ]
+        }
+      ],
+      "lead_order": [
+        "A",
+        "B"
+      ],
+      "next_start": {
+        "earliest_cue_seconds": 10,
+        "earliest_downbeat_seconds": 10,
+        "id": "B",
+        "rate": 1,
+        "ready_seconds": 10,
+        "release_seconds": 10
+      },
+      "parts": [
+        {
+          "cue_seconds": 2,
+          "deck": 1,
+          "end": 12,
+          "id": "A",
+          "lead_beat": 0,
+          "rate": 1,
+          "source": "full",
+          "start": 0
+        },
+        {
+          "cue_seconds": 2,
+          "deck": 2,
+          "end": 20,
+          "id": "B",
+          "lead_beat": 8,
+          "rate": 1,
+          "source": "full",
+          "start": 4
+        }
+      ],
+      "passage": "7E5073-1",
+      "seconds": 10
+    }
+  },
+  {
+    "arguments": {
+      "beat": 6,
+      "passage": "7E5073-1",
+      "seconds": 2
+    },
+    "name": "check_handoff",
+    "result": {
+      "beat": 6,
+      "passage": "7E5073-1",
+      "rendered_attacks": {
+        "basis": "Channel attacks after EQ, fader and ducking, before shared returns. Timing approx. 4 ms. Other percussion can register. A missing hit is inconclusive.",
+        "beats_checked": 3,
+        "beats_with_multiple_attacks": 0,
+        "examples": [],
+        "overlap_beats": []
+      },
+      "seconds": 2
+    }
+  },
+  {
+    "arguments": {
+      "ids": [
+        "B"
+      ],
+      "queue_action": "replace",
+      "use_passages": [
+        "7E5073-1"
+      ]
+    },
+    "name": "choose_tracks"
+  }
+]

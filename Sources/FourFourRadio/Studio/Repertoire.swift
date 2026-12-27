@@ -138,6 +138,10 @@ struct Repertoire {
     }
     var pads = [String:RadioSample]()
     for (i,cut) in entry.cuts.enumerated() {
+      if cut.isInstrument {
+        pads[cut.key] = try RadioSample.instrument(cut,songs:songs)
+        continue
+      }
       guard let song = songs[cut.id] else { throw PlayerIssue("Sample source missing.") }
       guard (0.02...8).contains(cut.seconds), cut.start_seconds.isFinite, cut.start_seconds >= 0 else {
         throw PlayerIssue("Invalid saved sample interval.")
@@ -185,16 +189,15 @@ extension PassageStudio {
       if let score {
         for clip in score.clips {
           if let sample = clip.sample { samples[sample.cut.key] = sample }
-          ids.insert(clip.song.id)
+          else { ids.insert(clip.song.id) }
         }
       } else if let pair { ids.formUnion(pair.ids) }
       else {
         guard args["key"] != nil else { throw PlayerIssue("Choose an available passage or audition ID.") }
         let sample = try await pad(text("key"),library:library,active:active)
         samples[sample.cut.key] = sample
-        ids.insert(sample.cut.id)
       }
-      for sample in samples.values { ids.formUnion(sample.cut.masterIDs ?? []) }
+      for sample in samples.values { ids.formUnion(sample.cut.trackIDs) }
       let tempo = (args["bpm"] as? NSNumber)?.doubleValue
       let entry = try await Self.prepare {
         var versions = [String:RadioAnalysisCache.FileVersion](), credits = [String:String]()

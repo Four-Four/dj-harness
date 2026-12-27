@@ -56,7 +56,7 @@ enum AudioComparison {
                            "additionalProperties":["type":"string", "maxLength":240] as Object]
       return original.map { tool in
         guard let name = tool["name"] as? String,
-              ["listen","review_performance","revise_passage","repertoire","find_passages","inspect_region","compare_transitions","audition_transition","rehearse_passage","check_handoff","sample_bank","compose_passage","schedule_passage","save_note","connect_tracks","save_handoff","choose_tracks","reply"].contains(name),
+              ["listen","review_performance","revise_passage","repertoire","find_passages","inspect_region","compare_transitions","audition_transition","rehearse_passage","check_handoff","groovebox","sample_bank","compose_passage","schedule_passage","save_note","connect_tracks","save_handoff","choose_tracks","reply"].contains(name),
               var schema = tool["parameters"] as? Object, var fields = schema["properties"] as? Object else { return tool }
         var tool = tool
         fields["clip_reports"] = field

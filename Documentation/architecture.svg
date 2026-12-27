@@ -1,0 +1,41 @@
+<svg width="900" height="244" viewBox="0 0 900 244" xmlns="http://www.w3.org/2000/svg" role="img"><title>Components and control flow</title><desc>The station and director exchange requests and decisions. The provider returns tool calls. Swift executes queries and rehearsals on the Mac. The station and director can both communicate with output.</desc><rect width="900" height="244" fill="#FFFFFF"/>
+<rect x="4" y="4" width="254" height="79" rx="8" fill="#132F44"/>
+<text x="131.0" y="36" font-family="Arial, Helvetica, sans-serif" font-size="23" fill="#FFFFFF" font-weight="700" text-anchor="middle">Station</text>
+<text x="131.0" y="63" font-family="Arial, Helvetica, sans-serif" font-size="19" fill="#D4E6EB" font-weight="400" text-anchor="middle">Chat and queue</text>
+<rect x="323" y="4" width="254" height="79" rx="8" fill="#132F44"/>
+<text x="450.0" y="36" font-family="Arial, Helvetica, sans-serif" font-size="23" fill="#FFFFFF" font-weight="700" text-anchor="middle">Director</text>
+<text x="450.0" y="63" font-family="Arial, Helvetica, sans-serif" font-size="19" fill="#D4E6EB" font-weight="400" text-anchor="middle">Calls and results</text>
+<rect x="642" y="4" width="254" height="79" rx="8" fill="#FAEFE6"/>
+<text x="769.0" y="36" font-family="Arial, Helvetica, sans-serif" font-size="23" fill="#A24A21" font-weight="700" text-anchor="middle">Model provider</text>
+<text x="769.0" y="63" font-family="Arial, Helvetica, sans-serif" font-size="19" fill="#6A402F" font-weight="400" text-anchor="middle">Response and tools</text>
+<rect x="4" y="161" width="254" height="79" rx="8" fill="#DEF3EF"/>
+<text x="131.0" y="193" font-family="Arial, Helvetica, sans-serif" font-size="23" fill="#006E6A" font-weight="700" text-anchor="middle">Output</text>
+<text x="131.0" y="220" font-family="Arial, Helvetica, sans-serif" font-size="19" fill="#165550" font-weight="400" text-anchor="middle">Schedule and play</text>
+<rect x="323" y="161" width="254" height="79" rx="8" fill="#EDF3F7"/>
+<text x="450.0" y="193" font-family="Arial, Helvetica, sans-serif" font-size="23" fill="#132F44" font-weight="700" text-anchor="middle">Library and memory</text>
+<text x="450.0" y="220" font-family="Arial, Helvetica, sans-serif" font-size="19" fill="#435C6D" font-weight="400" text-anchor="middle">Search and store</text>
+<rect x="642" y="161" width="254" height="79" rx="8" fill="#EDF3F7"/>
+<text x="769.0" y="193" font-family="Arial, Helvetica, sans-serif" font-size="23" fill="#132F44" font-weight="700" text-anchor="middle">Rehearsal</text>
+<text x="769.0" y="220" font-family="Arial, Helvetica, sans-serif" font-size="19" fill="#435C6D" font-weight="400" text-anchor="middle">Render and measure</text>
+<path fill="none" stroke="#435C6D" stroke-width="2.7" d="M263 44 L318 44" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path fill="#435C6D" d="M318 44 l-11 -5 l0 10 Z"/>
+<path fill="#435C6D" d="M263 44 l11 5 l0 -10 Z"/>
+<path fill="none" stroke="#435C6D" stroke-width="2.7" d="M582 44 L637 44" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path fill="#435C6D" d="M637 44 l-11 -5 l0 10 Z"/>
+<path fill="#435C6D" d="M582 44 l11 5 l0 -10 Z"/>
+<path fill="none" stroke="#435C6D" stroke-width="2.7" d="M131 88 L131 156" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path fill="#435C6D" d="M131 156 l5 -11 l-10 0 Z"/>
+<path fill="#435C6D" d="M131 88 l-5 11 l10 0 Z"/>
+<path fill="none" stroke="#435C6D" stroke-width="2.7" d="M450 88 L450 156" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path fill="#435C6D" d="M450 156 l5 -11 l-10 0 Z"/>
+<path fill="#435C6D" d="M450 88 l-5 11 l10 0 Z"/>
+<path fill="none" stroke="#435C6D" stroke-width="2.7" d="M212 151 V122 H380 V93 M520 93 V122 H769 V151" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path fill="none" stroke="#435C6D" stroke-width="2.7" d="M212 145 L212 155" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path fill="#435C6D" d="M212 155 l5 -11 l-10 0 Z"/>
+<path fill="none" stroke="#435C6D" stroke-width="2.7" d="M380 98 L380 88" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path fill="#435C6D" d="M380 88 l-5 11 l10 0 Z"/>
+<path fill="none" stroke="#435C6D" stroke-width="2.7" d="M520 98 L520 88" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path fill="#435C6D" d="M520 88 l-5 11 l10 0 Z"/>
+<path fill="none" stroke="#435C6D" stroke-width="2.7" d="M769 145 L769 155" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path fill="#435C6D" d="M769 155 l5 -11 l-10 0 Z"/>
+</svg>

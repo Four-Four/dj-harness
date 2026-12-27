@@ -212,11 +212,15 @@ struct DeckStrip: View {
   private func description(_ c: DeckMonitor.Channel) -> String {
     var lines = ["Deck \(c.id) · " + c.title, c.artist, c.part]
     if let s = c.sample {
-      lines.append("\(s.name) · \(c.stem ?? "full recording")")
-      lines.append(String(format:"Cut %.3f–%.3f s",s.source,s.source+s.length))
+      if let kind = s.instrument {
+        lines.append("\(kind) · \(s.name)")
+      } else {
+        lines.append("\(s.name) · \(c.stem ?? "full recording")")
+        lines.append(String(format:"Cut %.3f–%.3f s",s.source,s.source+s.length))
+      }
       let cycle = s.repeatBeats.map { String(format:"Every %g beats",$0) } ?? "Once"
       lines.append("\(cycle) · \(s.total) \(s.total == 1 ? "hit" : "hits")")
-      if s.number > 0 {
+      if s.number > 0 && s.instrument != "Pattern" {
         lines.append(String(format:"Hit %d · %@ · %+d semitones · %.0f%% velocity",
           s.number,s.reverse ? "reverse" : "forward",s.pitch,s.velocity*100))
       }

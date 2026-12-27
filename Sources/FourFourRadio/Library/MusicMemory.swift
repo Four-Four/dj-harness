@@ -293,6 +293,16 @@ final class MusicMemory {
     try rows("INSERT INTO description_usage_v1(payload) VALUES(?)", [payload])
   }
 
+  func openingTimes(_ starts: [Date], profile: OpeningPlan.Profile) throws -> [Double] {
+    let decoder = JSONDecoder()
+    let data = try rows("SELECT payload FROM description_usage_v1 ORDER BY id DESC LIMIT 5000")
+    let samples = try data.compactMap { payload -> DescriptionUsage? in
+      try Task.checkCancellation()
+      return try? decoder.decode(DescriptionUsage.self,from:Data(payload.utf8))
+    }
+    return OpeningPlan.historical(starts:starts,rows:samples,profile:profile)
+  }
+
   func descriptionTotals() throws -> DescriptionTotals {
     try prepareUsage()
     var total = DescriptionTotals()

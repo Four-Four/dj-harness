@@ -134,10 +134,18 @@ extension PassageStudio {
     let draft = try LiveRevision.draft(base,beat:beat,edits:args["edits"] as? [Object] ?? [],extra:extra)
     var songs = [String:Song](), samples = pads
     for clip in base.clips {
-      songs[clip.song.id] = active[clip.song.id] ?? clip.song
+      if let cut = clip.sample?.cut, cut.isInstrument {
+        songs.merge(instrumentSources(cut,library:library,active:active),uniquingKeysWith:{ a,_ in a })
+      } else {
+        songs[clip.song.id] = active[clip.song.id] ?? clip.song
+      }
       if let sample = clip.sample { samples[sample.cut.key] = sample }
     }
     for p in extra {
+      if let key = p.sampler?.key, let cut = samples[key]?.cut, cut.isInstrument {
+        songs.merge(instrumentSources(cut,library:library,active:active),uniquingKeysWith:{ a,_ in a })
+        continue
+      }
       guard p.sampler != nil || known(p.id) || sources.contains(p.id),
             let song = active[p.id] ?? library.byID[p.id] else { throw PlayerIssue("Use a supplied layer source.") }
       songs[p.id] = song

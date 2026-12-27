@@ -152,7 +152,7 @@ struct Director {
       brief += "\nUse inspect_region for a local bar map of any known record. Choose start_bar (one-based) or start_seconds. Check voice spans, low-end changes, attacks and possible loops. Missing voice evidence means unknown. Pitch classes are rough, not keys."
       context["records_since_chat"] = dj.chat.recordsSinceMessage
       if mixPoints {
-        brief += "\n" + DeckPassage.brief + "\n" + SamplePattern.brief
+        brief += "\n" + DeckPassage.brief + "\n" + SamplePattern.brief + "\n" + Groovebox.brief
         brief += "\n" + TransitionComparison.brief
         brief += """
 
@@ -165,7 +165,13 @@ struct Director {
         if !phrases.isEmpty { context["saved_phrases"] = phrases }
         let pads = dj.sampleBank.saved
         if !pads.isEmpty {
-          context["recent_samples"] = pads.suffix(6).map { ["key":$0.key,"name":$0.name,"id":$0.id] }
+          context["recent_samples"] = pads.suffix(6).map { cut -> Object in
+            var item: Object = ["key":cut.key,"name":cut.name]
+            if let loop = cut.loop { item["pattern_beats"] = loop.beats }
+            else if cut.patch != nil { item["kind"] = "patch" }
+            else { item["id"] = cut.id }
+            return item
+          }
         }
         if let control = dj.deckControl {
           let start = await control(.nextStart)
@@ -619,7 +625,7 @@ struct Director {
             try Task.checkCancellation()
             answer = (error as? PlayerIssue)?.localizedDescription ?? "Cannot use that saved performance."
           }
-        case "revise_passage", "shape_delay", "sample_bank", "layer_sources", "compose_passage", "rehearse_passage", "check_handoff", "deck_status", "schedule_passage":
+        case "revise_passage", "shape_delay", "groovebox", "sample_bank", "layer_sources", "compose_passage", "rehearse_passage", "check_handoff", "deck_status", "schedule_passage":
           guard let dj, mixPoints else { break }
           do {
             let result = try await studio.perform(toolName,args:args,dj:dj,library:catalog,active:activeByID,

@@ -1,0 +1,43 @@
+<svg width="900" height="251" viewBox="0 0 900 251" xmlns="http://www.w3.org/2000/svg" role="img"><title>Beat positions for the two-deck example</title><desc>Deck 1 plays from beat 0 up to beat 12. Its low EQ falls from beat 4 to 8. Deck 2 runs from beat 4 to beat 20. Its gain rises from beat 4 to beat 8. Its bass enters from beat 8 to 10. The lead changes on beat 8.</desc><rect width="900" height="251" fill="#FFFFFF"/>
+<path fill="none" stroke="#D8E4EA" stroke-width="1.6" d="M171 30 V228" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="171" y="22" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#435C6D" font-weight="400" text-anchor="middle">0</text>
+<path fill="none" stroke="#D8E4EA" stroke-width="1.6" d="M311 30 V228" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="311" y="22" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#435C6D" font-weight="400" text-anchor="middle">4</text>
+<path fill="none" stroke="#D8E4EA" stroke-width="1.6" d="M451 30 V228" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="451" y="22" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#A24A21" font-weight="700" text-anchor="middle">8</text>
+<path fill="none" stroke="#D8E4EA" stroke-width="1.6" d="M521 30 V228" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="521" y="22" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#435C6D" font-weight="400" text-anchor="middle">10</text>
+<path fill="none" stroke="#D8E4EA" stroke-width="1.6" d="M591 30 V228" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="591" y="22" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#435C6D" font-weight="400" text-anchor="middle">12</text>
+<path fill="none" stroke="#D8E4EA" stroke-width="1.6" d="M731 30 V228" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="731" y="22" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#435C6D" font-weight="400" text-anchor="middle">16</text>
+<path fill="none" stroke="#D8E4EA" stroke-width="1.6" d="M871 30 V228" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="871" y="22" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#435C6D" font-weight="400" text-anchor="middle">20</text>
+<text x="6" y="22" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="#435C6D" font-weight="700" text-anchor="start">Beat</text>
+<text x="6" y="62" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#18597A" font-weight="700" text-anchor="start">A   Low EQ</text>
+<rect x="171" y="36" width="420" height="39" rx="2" fill="#E6EFF5"/>
+<path fill="none" stroke="#18597A" stroke-width="4.5" d="M171 40 L311 40 L451 71 L591 71" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="171" cy="40" r="4.9" fill="#18597A"/>
+<circle cx="311" cy="40" r="4.9" fill="#18597A"/>
+<circle cx="451" cy="71" r="4.9" fill="#18597A"/>
+<circle cx="591" cy="71" r="4.9" fill="#18597A"/>
+<text x="6" y="115" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#006E6A" font-weight="700" text-anchor="start">B   Gain</text>
+<rect x="311" y="89" width="560" height="39" rx="2" fill="#E1F3F0"/>
+<path fill="none" stroke="#006E6A" stroke-width="4.5" d="M311 124 L451 93 L871 93" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="311" cy="124" r="4.9" fill="#006E6A"/>
+<circle cx="451" cy="93" r="4.9" fill="#006E6A"/>
+<circle cx="871" cy="93" r="4.9" fill="#006E6A"/>
+<text x="6" y="168" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#006E6A" font-weight="700" text-anchor="start">B   Low EQ</text>
+<rect x="311" y="142" width="560" height="39" rx="2" fill="#E1F3F0"/>
+<path fill="none" stroke="#006E6A" stroke-width="4.5" d="M311 177 L451 177 L521 146 L871 146" stroke-dasharray="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="311" cy="177" r="4.9" fill="#006E6A"/>
+<circle cx="451" cy="177" r="4.9" fill="#006E6A"/>
+<circle cx="521" cy="146" r="4.9" fill="#006E6A"/>
+<circle cx="871" cy="146" r="4.9" fill="#006E6A"/>
+<path fill="none" stroke="#A24A21" stroke-width="2.5" d="M451 30 V229" stroke-dasharray="5 5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="6" y="219" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#132F44" font-weight="700" text-anchor="start">Lead</text>
+<rect x="171" y="194" width="280" height="35" rx="3" fill="#18597A"/>
+<rect x="451" y="194" width="420" height="35" rx="3" fill="#006E6A"/>
+<text x="311" y="218" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#FFF" font-weight="700" text-anchor="middle">A</text>
+<text x="661" y="218" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#FFF" font-weight="700" text-anchor="middle">B</text>
+</svg>

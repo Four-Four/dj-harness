@@ -140,10 +140,14 @@ struct DeckPassage: Sendable {
       row["loop_beats"] = part.loop_beats
       row["attack_ms"] = offset
       if let sample, let sequence = part.sampler {
+        if sample.cut.isInstrument {
+          row["id"] = nil
+          row["source"] = sample.cut.loop == nil ? "patch" : "pattern"
+        }
         var pad = sample.cut.info
-        pad["hits"] = sequence.steps.count
+        pad["hits"] = sample.rhythm?.attacks.count ?? sequence.steps.count
         pad["repeat_beats"] = sequence.repeat_beats
-        pad["swing"] = sequence.swing
+        pad["swing"] = sample.cut.loop?.swing ?? sequence.swing
         row["sampler"] = pad
       }
       if let moves = part.stem_moves, !moves.isEmpty {
@@ -192,16 +196,31 @@ struct DeckPassage: Sendable {
     let bpm = anchor.beats[i].bpm, beat = 60/bpm
     guard Double(draft.length)*beat <= 360 else { throw PlayerIssue("Use a passage of at most six minutes.") }
     var continuation: PassageStart?
+    var prepared = samples
     var pieces = [Int:Clip](), baseAttack = 0.0, loopSeconds = 0.0
     for k in [leads[0]] + draft.parts.indices.filter({$0 != leads[0]}) {
       try Task.checkCancellation()
       let p = draft.parts[k]
-      guard let song = songs[p.id] else { throw PlayerIssue("Choose supplied library IDs.") }
       if let pattern = p.sampler {
-        guard let sample = samples[pattern.key], sample.cut.id == song.id, sample.cut.stem == p.stem,
+        guard var sample = prepared[pattern.key], sample.cut.id == p.id, sample.cut.stem == p.stem,
               sample.cut.start_seconds == p.cue_seconds else {
           throw PlayerIssue("Unknown or changed sample. Check sample_bank and use its key.")
         }
+        if let loop = sample.cut.loop {
+          try loop.checkSources(songs,requireAll:true)
+          // Place the original attacks on the actual lead grid, including on
+          // recall. The one-shot pitch stays independent of the preview tempo.
+          if loop.bpm != bpm {
+            sample = try RadioSample.instrument(sample.cut,songs:songs,bpm:bpm)
+            prepared[pattern.key] = sample
+          }
+        }
+        let song: Song
+        if sample.cut.isInstrument {
+          song = Song(id:p.id,title:sample.cut.title,artist:sample.cut.artist,duration:sample.cut.seconds,
+                      url:URL(string:"djharness:instrument")!)
+        } else if let recording = songs[p.id] { song = recording }
+        else { throw PlayerIssue("Missing sample source.") }
         _ = try pattern.stretches(sourceFrames:sample.frames.count,beat:beat)
         var display = song
         if sample.cut.masterIDs != nil {
@@ -212,6 +231,7 @@ struct DeckPassage: Sendable {
                          duration:sample.duration,sample:sample)
         continue
       }
+      guard let song = songs[p.id] else { throw PlayerIssue("Choose supplied library IDs.") }
       var source = song
       if let stem = p.stem {
         guard let url = stems(song.url)[stem] else {
@@ -298,6 +318,10 @@ struct DeckPassage: Sendable {
 
   func checkDirections(_ songs: [String:Song]) throws {
     for (i,c) in clips.enumerated() {
+      if let cut = c.sample?.cut, cut.isInstrument {
+        try cut.loop?.checkSources(songs,requireAll:false)
+        continue
+      }
       // Master offsets refer to presented output, never to a library file.
       if c.sample?.cut.masterIDs != nil { continue }
       let intent = (songs[c.song.id] ?? c.song).mixIntent

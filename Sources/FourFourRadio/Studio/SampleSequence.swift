@@ -6,7 +6,7 @@ final class SampleSequence {
   // Interpolate between source frames for pitched hits. When pitching up,
   // attenuate frequencies that would fold back into the output. Build the
   // phase tables during preparation, never on a trigger.
-  private struct Kernel {
+  struct Kernel {
     static let width = 32
     static let phases = 256
     let taps: [Float]
@@ -56,7 +56,7 @@ final class SampleSequence {
   private let framesPerBeat: Double
   private let origin: Double
   private let span: Double
-  private let events: [Event]
+  private var events: [Event]
   private let kernels: [Kernel]
   private let versions: [[SIMD2<Float>]]
   private var cursor = -1
@@ -119,6 +119,27 @@ final class SampleSequence {
     events = result
   }
 
+  // During offline pattern preparation all lanes use the same frame origin.
+  // A second lane in a choke group closes the first with its usual gate ramp.
+  var attacks: [Int] { events.filter { $0.gain > 0 }.map(\.first) }
+  func choke(at frames: [Int]) {
+    var i = 0
+    for j in events.indices {
+      while i < frames.count && frames[i] <= events[j].first { i += 1 }
+      if i == frames.count { break }
+      events[j].end = min(events[j].end,frames[i])
+    }
+  }
+
+  func overlay(_ output: inout [SIMD2<Float>], gain: SIMD2<Float>) throws {
+    for hit in events where hit.gain > 0 {
+      for frame in hit.first..<hit.end {
+        if frame % 4096 == 0 { try Task.checkCancellation() }
+        output[frame] += gain*sample(frame)
+      }
+    }
+  }
+
   func sample(_ frame: Int) -> SIMD2<Float> {
     while cursor+1 < events.count, events[cursor+1].first <= frame { cursor += 1 }
     guard cursor >= 0 else { return .zero }
@@ -143,9 +164,29 @@ final class SampleSequence {
     let step = event.map { pattern.steps[$0.number] }
     let pos = max(0,Double(max(start,event?.first ?? start))/framesPerBeat-origin)
     let fraction = pos.truncatingRemainder(dividingBy:span)/span
+    if let rhythm = audio.rhythm {
+      let h = event
+      let scale = h.map { $0.version < 0 ? abs($0.step) : Double(audio.frames.count)/Double(versions[$0.version].count) } ?? 1
+      let elapsed = Int(Double(max(0,end-1-(h?.first ?? end)))*scale)
+      let last = audio.frames.count-1
+      let reversed = step?.reverse == true
+      let position = reversed ? max(0,last-elapsed) : min(elapsed,last)
+      let cell = Int((Double(position)+0.5)*4/rhythm.framesPerBeat)
+      let bar = min(cell/16,rhythm.masks.count-1)
+      var lo = 0, hi = rhythm.attacks.count
+      while lo < hi {
+        let i = (lo+hi)/2
+        if rhythm.attacks[i] <= position { lo = i+1 } else { hi = i }
+      }
+      return .init(name:audio.cut.name,key:audio.cut.key,source:0,length:audio.cut.seconds,
+                   pattern:rhythm.masks[bar],cell:cell%16,number:h == nil ? 0 : lo,total:rhythm.attacks.count,
+                   repeatBeats:pattern.repeat_beats,playing:active,pitch:step.map(pattern.pitch) ?? 0,
+                   reverse:reversed,velocity:step?.velocity ?? 1,instrument:"Pattern")
+    }
     return .init(name:audio.cut.name,key:audio.cut.key,source:audio.cut.start_seconds,length:audio.cut.seconds,
                  pattern:masks[min(masks.count-1,Int(pos/span))],cell:min(15,Int(fraction*16)),number:(event?.number ?? -1)+1,
                  total:pattern.steps.count,repeatBeats:pattern.repeat_beats,playing:active,
-                 pitch:step.map(pattern.pitch) ?? 0,reverse:step?.reverse ?? false,velocity:step?.velocity ?? 1)
+                 pitch:step.map(pattern.pitch) ?? 0,reverse:step?.reverse ?? false,velocity:step?.velocity ?? 1,
+                 instrument:audio.cut.patch == nil ? nil : "Patch")
   }
 }

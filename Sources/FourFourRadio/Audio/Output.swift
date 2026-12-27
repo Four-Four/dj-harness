@@ -743,10 +743,7 @@ final class Output {
     head.incoming = run.remaining.first
     let lo = run.frame, leadIndex = run.leadIndex
     let active = run.active
-    head.sourceIDs = active.flatMap { i in
-      let clip = run.score.clips[i]
-      return clip.sample?.cut.masterIDs ?? [clip.song.id]
-    }
+    head.sourceIDs = active.flatMap { run.sourceIDs[$0] }
     let activeDecks = Set(active.map { run.score.clips[$0].part.deck }).count
     head.layerSummary = "\(activeDecks) " + (activeDecks == 1 ? "deck" : "decks") + " · Beat \(Int(run.progress)+1)"
     head.layerDetail = active.map { i in

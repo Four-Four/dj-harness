@@ -13,6 +13,7 @@ struct DeckMonitor: Sendable {
     let pitch: Int
     let reverse: Bool
     let velocity: Float
+    var instrument: String?
   }
   struct Channel: Identifiable, Sendable {
     enum Role: Sendable { case lead, incoming, outgoing, layer }
@@ -58,7 +59,7 @@ struct DeckMonitor: Sendable {
     }
     var part: String {
       if returnOnly { return "FX tail" }
-      if sample != nil { return otherPads.isEmpty ? "Sample" : "\(otherPads.count+1) pads" }
+      if sample != nil { return otherPads.isEmpty ? (sample?.instrument ?? "Sample") : "\(otherPads.count+1) pads" }
       if let stem { return stem.capitalized }
       switch role {
       case .lead: return "Lead"

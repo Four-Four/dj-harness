@@ -147,7 +147,16 @@ struct PerformanceToolsTests {
     #expect(window.pcm.frameLength == 48000 && window.ids.contains("b"))
     #expect(abs(f.values(window.pcm)[2000]-0.1) < 0.002)
     #expect(throws:PlayerIssue.self) { try PerformanceLog.read(id,library:nil,start:1,seconds:1,root:f.root) }
+    let renamed = f.root.appendingPathComponent("Session.wav")
+    try FileManager.default.moveItem(at:url,to:renamed)
+    let entry = try #require(PerformanceLog.entries(db,root:f.root).first)
+    #expect(entry.title == "Session" && entry.available && entry.tracks == 2 && entry.seconds == 3)
+    let timeline = try #require(PerformanceLog.load(entry.id,library:db))
+    #expect(timeline.trackChanges.map(\.time) == [0,1])
+    let recovered = try PerformanceLog.read(id,library:db,start:1,seconds:1,root:f.root)
+    #expect(f.values(recovered.pcm) == f.values(window.pcm))
     try Data().write(to:url)
+    #expect(PerformanceLog.entries(db,root:f.root).first?.available == false)
     #expect(throws:PlayerIssue.self) { try PerformanceLog.read(id,library:db,start:1,seconds:1,root:f.root) }
   }
 }

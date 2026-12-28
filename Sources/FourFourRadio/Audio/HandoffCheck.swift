@@ -67,6 +67,7 @@ final class AttackReview {
   private var energy: [SIMD8<Float>]
   private let pair: Bool
   var comparison: ComparisonMeter?
+  var layers: LayerReview?
 
   init(start: Int, count: Int, period: Double, pair: Bool = false) {
     self.start = start

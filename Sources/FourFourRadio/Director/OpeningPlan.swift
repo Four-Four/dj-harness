@@ -50,7 +50,7 @@ struct OpeningPlan: Sendable {
     case "compose_passage","revise_passage": activity = "Arranging the decks"
     case "compare_transitions": activity = "Comparing transitions"
     case "rehearse_passage","audition_transition": activity = "Rehearsing the mix"
-    case "request_stems","layer_sources": activity = "Checking stems and layers"
+    case "request_stems","compare_stems","layer_sources": activity = "Checking stems and layers"
     case "sample_bank","groovebox": activity = "Working on samples"
     case "choose_tracks": activity = "Preparing the queue"
     case "Web search": activity = "Searching the web"; return

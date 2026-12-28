@@ -14,6 +14,11 @@ struct DirectorMessage: Identifiable, Sendable {
   let details: String?
   let usage: DescriptionUsage?
   let receipt: String?
+  struct Delivery: Sendable {
+    let tool: String
+    let bytes, original: Int
+  }
+  var delivery: Delivery?
 
   init(_ turn: Int, _ sender: String, _ title: String, _ text: String, data: String? = nil,
        usage: DescriptionUsage? = nil, receipt: String? = nil) {
@@ -61,8 +66,10 @@ struct DirectorMessage: Identifiable, Sendable {
       switch tool {
       case "inspect_region":
         text = track(args["id"] as? String ?? "") + " · \(args["bars"] ?? 16) bars"
+      case "check_plan": text = (args["order"] as? [String] ?? []).map(track).joined(separator:" → ")
       case "compare_transitions":
-        text = "\((args["variants"] as? [Object])?.count ?? 0) local rehearsals"
+        let n = (args["variants"] as? [Object])?.count ?? 0
+        text = args["listen"] as? Bool == true ? "\(n) rehearsals · Matched previews requested" : "\(n) local rehearsals"
       case "listen":
         text = track(args["id"] as? String ?? "") + " · \(args["seconds"] ?? "?")s at \(args["start_seconds"] ?? "?")s"
       case "choose_tracks", "inspect_tracks":
@@ -79,23 +86,65 @@ struct DirectorMessage: Identifiable, Sendable {
           .compactMap { title, key in (args[key] as? String).map { title + "\n" + $0 } }
           .joined(separator: "\n\n")
       case "fresh_context": text = args["handoff"] as? String ?? raw
-      case "request_stems":
-        text = (args["ids"] as? [String] ?? [args["id"] as? String ?? ""]).map(track).joined(separator:"\n")
+      case "layer_sources":
+        let ids = (args["ids"] as? [String] ?? []).map(track)
+        let detail = ["stem","genre","key","query"].compactMap { args[$0] as? String }
+        let tempo = (args["bpm"] as? Double).map { [String(format:"%.1f BPM",$0)] } ?? []
+        let bars = (args["stem"] != nil ? ["\(args["bars"] ?? 2) bars"] : [])
+        text = (detail + bars + tempo + ids).joined(separator:" · ")
+        if text.isEmpty { text = "Library tools and samples" }
+      case "request_stems", "compare_stems":
+        let songs = (args["ids"] as? [String] ?? [args["id"] as? String ?? ""]).map(track)
+        let versions = (args["choices"] as? [Object] ?? []).compactMap { choice -> String? in
+          guard let stem = choice["stem"] as? String else { return nil }
+          let name = (choice["id"] as? String).map(track)
+          let at = (choice["start_seconds"] ?? args["start_seconds"]).map { "\($0)s" }
+          return [name,stem,at,choice["stem_set"] as? String].compactMap { $0 }.joined(separator:" · ")
+        }
+        text = (songs + ["model","target"].compactMap { args[$0] as? String } + versions).filter { !$0.isEmpty }.joined(separator:"\n")
       case "groovebox":
         let label = args["name"] as? String ?? args["based_on"] as? String ?? "Browse instruments"
-        let lanes = (args["lanes"] as? [Object] ?? []).compactMap { $0["name"] as? String }
+        let lanes = (args["lanes"] as? [Object] ?? []).compactMap { lane -> String? in
+          guard let name = lane["name"] as? String else { return nil }
+          if let groove = lane["groove"] as? Object {
+            let band = groove["band"] as? String ?? (groove["item"] == nil ? "full" : "saved")
+            return name + " · " + band + " rhythm → " + (lane["sound"] as? String ?? "pad")
+          }
+          guard let order = lane["order"] as? [Int] else { return name }
+          let cells = order.prefix(16).map { n in n == 0 ? "–" : "\(n)".replacingOccurrences(of:"-",with:"←") }
+          return name + " [" + cells.joined(separator:" ") + (order.count > 16 ? " …]" : "]")
+        }
         text = ([label] + lanes).joined(separator:" · ")
+        if let to = args["morph_to"] as? String {
+          text += " · morph to " + to + " · \(args["cycles"] ?? 4) cycles"
+        }
       case "sample_bank":
         if let id = args["id"] as? String {
+          let length = args["beats"].map { "\($0) beats" } ?? "\(args["seconds"] ?? "?")s"
+          let slices = args["slice_beats"].map { " · \($0)-beat slices" } ?? ""
           text = (args["name"] as? String ?? "Cut") + " · " + track(id)
-            + " · \(args["seconds"] ?? "?")s at \(args["start_seconds"] ?? "?")s"
+            + " · \(length) at \(args["start_seconds"] ?? "?")s" + slices
             + ((args["stem"] as? String).map { " · " + $0 } ?? "")
         } else if let beat = args["master_beat"] {
-          text = (args["name"] as? String ?? "Cut") + " · master at beat \(beat) · \(args["beats"] ?? "?") beats"
-        } else if let key = args["groove_key"] as? String { text = "Extract groove · " + key }
-        else { text = (args["hear_key"] as? String).map { "Preview " + $0 } ?? "Browse saved cuts" }
-      case "check_handoff":
-        text = "From beat \(args["beat"] ?? "?") · \(args["seconds"] ?? "?")s · local analysis"
+          let taps = (args["channels"] as? [Int])?.map { $0 == 6 ? "shared return" : "deck \($0)" }.joined(separator:" + ")
+          text = (args["name"] as? String ?? "Cut") + " · " + (taps ?? "master") + " at beat \(beat) · \(args["beats"] ?? "?") beats"
+        } else if let key = args["groove_key"] as? String {
+          text = "Measure rhythm · " + (args["band"] as? String ?? "full") + " · " + key
+        }
+        else if let key = (args["hear_key"] ?? args["check_key"]) as? String {
+          text = (args["hear_key"] == nil ? "Check " : "Preview ") + key
+          if let lanes = args["solo_lanes"] as? [String] { text += " · solo " + lanes.joined(separator:", ") }
+          if let lanes = args["mute_lanes"] as? [String] { text += " · mute " + lanes.joined(separator:", ") }
+          if let beats = args["repeat_beats"] { text += " · repeat every \(beats) beats" }
+          if let hit = args["hit"] as? Object { text += " · \(hit["pitch"] ?? hit["note"] ?? 0)" }
+          if let bpm = args["bpm"] { text += " · \(bpm) bpm" }
+        } else { text = "Browse saved cuts" }
+      case "check_handoff", "rehearse_passage":
+        text = "From beat \(args["beat"] ?? "?") · \(args["seconds"] ?? "?")s"
+        if tool == "check_handoff" { text += " · local analysis" }
+        if let solo = args["solo_parts"] as? [Int] { text += " · solo \(solo)" }
+        if let mute = args["mute_parts"] as? [Int] { text += " · mute \(mute)" }
+        if let passage = args["passage"] as? String { text += " · " + passage }
       case "compose_passage":
         text = (args["parts"] as? [Object] ?? []).map { row in
           let pad = (row["sampler"] as? Object)?["key"] as? String
@@ -105,9 +154,11 @@ struct DirectorMessage: Identifiable, Sendable {
             + ((row["loop_beats"] as? Int).map { " · \($0)-beat loop" } ?? "")
         }.joined(separator:"\n")
         if let base = args["based_on"] as? String {
-          let label = (args["edits"] as? [Object]).map { changes in
+          var label = (args["edits"] as? [Object]).map { changes in
             "Edit parts " + changes.compactMap { ($0["part"] as? Int).map(String.init) }.joined(separator:", ")
           } ?? (args["full"] as? Bool == true && text.isEmpty ? "Read score" : "Revise score")
+          if let parts = args["remove_parts"] as? [Int] { label = "Remove parts \(parts)" }
+          if let part = args["replace_part"] as? Int { label = "Replace part \(part)" }
           text = label + " · " + base + (text.isEmpty ? "" : "\n" + text)
         }
         if let phrase = args["recall"] as? String { text = "Recall " + phrase + "\n" + text }

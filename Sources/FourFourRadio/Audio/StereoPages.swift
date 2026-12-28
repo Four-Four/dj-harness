@@ -8,6 +8,9 @@ final class StereoPages {
   private var buffer: AVAudioPCMBuffer
   private var lastBuffer: AVAudioPCMBuffer
   private let stereo: Bool
+  private var cuePosition: Double = 0
+  private var firstSample: Int64 = 0
+  private var endSample: Int64
   private var origin: Int64 = -1
   private var lastOrigin: Int64 = -1
 
@@ -16,6 +19,7 @@ final class StereoPages {
     let format = file.processingFormat
     rate = format.sampleRate
     length = file.length
+    endSample = file.length
     stereo = format.channelCount > 1
     guard length > 0, let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 32768),
           let other = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: b.frameCapacity)
@@ -49,9 +53,20 @@ final class StereoPages {
     }
     origin = base
   }
+  // Only private loop decoders set these bounds. The pitch-lock search and
+  // the second tap of fractional interpolation must observe the same limits.
+  func confineLoop(from cue: Double, duration: Double) {
+    cuePosition = max(0,cue*rate-0.000001)
+    firstSample = Int64(ceil(cuePosition))
+    endSample = min(length,Int64(ceil((cue+duration)*rate-0.000001)))
+  }
+
   func source(at position: Double) throws -> SIMD2<Float> {
-    guard position >= 0, position < Double(length) else { return .zero }
-    let frame = Int64(position)
+    guard position >= cuePosition, position < Double(endSample) else { return .zero }
+    // Hold the first in-range frame for a fractional cue. Never interpolate
+    // with the previous beat or insert a zero at the attack.
+    let frame = max(firstSample,Int64(position))
+    guard frame < endSample else { return .zero }
     if frame < origin || frame >= origin + Int64(buffer.frameLength) {
       try loadPage(containing: frame)
     }
@@ -63,7 +78,7 @@ final class StereoPages {
     let r = stereo ? 1 : 0
     let a = SIMD2(x[0][i], x[r][i])
     let fraction = Float(position - Double(frame))
-    if fraction == 0 || frame + 1 == length { return a }
+    if fraction <= 0 || frame + 1 == endSample { return a }
     let b: SIMD2<Float>
     if i + 1 < count {
       b = SIMD2(x[0][i + 1], x[r][i + 1])

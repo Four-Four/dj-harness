@@ -15,6 +15,81 @@ import Testing
     return usage
   }
 
+  @Test func chatBreakdownKeepsCacheAndPartialCostsAcrossRelaunch() throws {
+    let defaults = try store()
+    defer { defaults.removePersistentDomain(forName:domain) }
+    let work = DJWorkLog(defaults)
+    let sink = work.begin(.refill,purpose:"test") { _ in }
+    var result = DirectorMessage(1,"App","Tool","detail")
+    result.delivery = .init(tool:"inspect_region",bytes:1300,original:5000)
+    sink(result)
+    let usage = DescriptionUsage(director:Director(provider:.openAI,model:model,key:"fixture",web:false),
+      response:["usage":["input_tokens":10000,"output_tokens":1000,
+        "input_tokens_details":["cached_tokens":7000,"cache_write_tokens":2000]] as Object],tracks:0)
+    sink(DirectorMessage(1,"App","Usage","",usage:usage))
+    sink(DirectorMessage(2,"App","Usage","",usage:DescriptionUsage(director:
+      Director(provider:.openAI,model:"unknown",key:"fixture",web:false),tracks:0,tokens:nil)))
+    work.finish()
+    let restored = DJWorkLog(defaults)
+    #expect(restored.usage.unpriced == 1 && restored.usage.replies == 2)
+    #expect(restored.usage.shortened == 3700 && restored.usage.results == 1300)
+    #expect(abs(restored.usage.readUSD - 0.0028) < 0.000001 && restored.usage.writeUSD == 0.02)
+    #expect(abs(restored.usage.estimate - 0.0708) < 0.000001)
+    restored.newChat()
+    #expect(DJWorkLog(defaults).usage.replies == 0 && restored.history.count == 1)
+  }
+
+  @Test func costPerPlayedHourIgnoresUnmeasuredHistoryAndCountsPlanning() throws {
+    let defaults = try store()
+    defer { defaults.removePersistentDomain(forName:domain) }
+    var prior = DJWorkLog.Usage()
+    prior.replies = 8
+    prior.estimate = 9
+    defaults.set(try JSONEncoder().encode(prior),forKey:"djChatUsage.v1")
+    let work = DJWorkLog(defaults)
+    let sink = work.begin(.listener,purpose:"Opening") { _ in }
+    let planning = makeUsage(10000,output:1000)
+    sink(DirectorMessage(1,"App","Usage","",usage:planning))
+    work.finish()
+    #expect(work.usage.playback?.hourly == nil)
+    work.presented(48000*59)
+    #expect(work.usage.playback?.hourly == nil)
+    work.presented(48000)
+    work.flushPlayback()
+    let restored = DJWorkLog(defaults)
+    let hourly = try #require(restored.usage.playback?.hourly)
+    let amount = try #require(planning.estimatedUSD)
+    #expect(abs(hourly - amount*60) < 0.000001 && restored.usage.estimate > 9)
+    let second = restored.begin(.research,purpose:"unpriced") { _ in }
+    second(DirectorMessage(2,"App","Usage","",usage:DescriptionUsage(director:
+      Director(provider:.openAI,model:"unknown",key:"fixture",web:false),tracks:0,tokens:nil)))
+    #expect(restored.usage.playback?.hourly == nil)
+    restored.presented(3456)
+    restored.newChat()
+    restored.flushPlayback()
+    #expect(restored.usage.playback == nil && DJWorkLog(defaults).usage.playback == nil)
+  }
+
+  @Test func firstOutputRequiresTheOpeningPlayAndCanArriveAfterTheDecision() throws {
+    let defaults = try store()
+    defer { defaults.removePersistentDomain(forName:domain) }
+    let work = DJWorkLog(defaults), id = UUID()
+    _ = work.begin(.listener,purpose:"Set") { _ in }
+    let director = Director(provider:.openAI,model:model,key:"fixture",web:false)
+    work.startOpening(.init(director),memory:nil,starts:[])
+    work.expectOpening("a",play:id)
+    let start = try #require(work.current?.started)
+    work.finish(Selection(ids:["a"],reason:"",notes:"",sources:[]))
+    _ = work.begin(.refill,purpose:"Later") { _ in }
+    work.firstOutput(UUID(),track:"a",at:start.addingTimeInterval(1))
+    #expect(work.history.first?.firstOutputSeconds == nil)
+    work.firstOutput(id,track:"a",at:start.addingTimeInterval(2))
+    work.firstOutput(id,track:"a",at:start.addingTimeInterval(3))
+    let prior = try #require(DJWorkLog(defaults).history.first)
+    #expect(prior.firstOutputSeconds == 2 && prior.planSeconds != nil)
+    #expect(work.current?.firstOutputSeconds == nil)
+  }
+
   @Test func rollingHourKeepsDebitsAcrossResetsAndReleasesThemIndividually() throws {
     let defaults = try store()
     defer { defaults.removePersistentDomain(forName: domain) }

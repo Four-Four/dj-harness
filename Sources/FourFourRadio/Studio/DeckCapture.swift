@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: MIT
+import Foundation
+
+/// One buffer on the output producer. Retain only the channels in use.
+/// Deck signals include local processing. The shared return is a separate tap.
+final class DeckCapture: @unchecked Sendable {
+  typealias Stereo = SIMD2<Float>
+  let frames: Int
+  let channels: [Int]
+  let credits: [Int:[String]]
+  private let offsets: [Int]
+  private var pcm: ContiguousArray<Stereo>
+
+  init(frames: Int, credits: [Int:[String]], shared: Bool) {
+    self.frames = frames
+    self.credits = credits
+    let keys = Set(credits.keys).union(shared ? [6] : []).sorted()
+    channels = keys
+    offsets = (0...6).map { key in keys.firstIndex(of:key).map { $0*frames } ?? -1 }
+    pcm = .init(repeating:.zero,count:keys.count*frames)
+  }
+
+  // A buffer has one writer, then becomes immutable before presentation.
+  func add(_ signal: Stereo, deck: Int, frame: Int) {
+    let base = offsets[deck]
+    if base >= 0 { pcm[base+frame] += signal }
+  }
+
+  func read(_ selection: [Int], at i: Int) -> Stereo {
+    var value = Stereo.zero
+    for key in selection where offsets[key] >= 0 { value += pcm[offsets[key]+i] }
+    return value*0.70
+  }
+}

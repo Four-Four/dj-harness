@@ -1,8 +1,8 @@
 # DJ Harness technical reference
 
-**Standalone Mac app, version 1.0, build 112**
+**Standalone Mac app, version 1.0, build 128**
 
-Source revision [ed571c6](https://github.com/Four-Four/dj-harness/tree/ed571c6f38636b2f7b9e7c305b90b904c4f711e7)
+The [reference test](../Tests/FourFourRadioTests/ReferenceTests.swift) exports the tool definitions and example brief from the app.
 
 DJ Harness lets a language model select recordings, rehearse transitions and control a live mix. The application runs on the Mac. The model calls named functions with JSON arguments. Swift code resolves track IDs, checks each request and renders the audio locally. A model response never has to arrive on a particular audio frame.
 
@@ -88,7 +88,7 @@ Source — [DJTurn](../Sources/FourFourRadio/Director/DJTurn.swift), [DirectedQu
 
 ## 2. Model API and prompt construction
 
-`Director.tools` assembles the available functions for each request. The largest listener configuration examined for build 112 contains 35 local functions. Provider web search is separate. The application may narrow the list while it waits for a search or a final selection.
+`Director.tools` assembles the available functions for each request. The expanded build 128 listener example contains 38 local functions. Opening a new set and reviewing a saved recording have their own configurations. Provider web search is separate. The application may narrow the list while it waits for a search or a final selection.
 
 | Connection | Request and result format |
 | --- | --- |
@@ -101,6 +101,8 @@ Source — [DJTurn](../Sources/FourFourRadio/Director/DJTurn.swift), [DirectedQu
 The DJ brief starts with “You are the DJ for DJ Harness. Talk with the listener in your own voice.” The director appends instructions for enabled features. The catalog, listener requests, saved notes and tool results supply data. A new turn can use another provider without importing the previous provider’s signed response blocks.
 
 On the Astra API-key path, `AstraPrompt` puts the brief in a developer message. It separates collection data, set context and changing playback state into user messages. Explicit cache boundaries precede the changing state. Large track tables can use `columns` and positional `rows`. Decode each cell against the corresponding column name.
+
+A long result may include `local_result`. With hourly metering, use `read_result` with `result` to retrieve the original JSON in that turn. An identical read can refer back to the earlier result. After a context change the director sends the data again. The local store holds at most 48 results and 2 MB.
 
 ### Validation
 
@@ -337,11 +339,26 @@ The detector defaults to `kick`, depth 3 dB, threshold −32 dB, attack 4 ms, ho
 
 Source — [ChannelEffects](../Sources/FourFourRadio/Studio/ChannelEffects.swift), [TransitionEffects](../Sources/FourFourRadio/Studio/TransitionEffects.swift), [Sidechain](../Sources/FourFourRadio/Studio/Sidechain.swift).
 
+Both `compose_passage` and `check_plan` include `possible_gaps` when the score leaves at least two beats without an open part. The check scans quarter beats and reports the first six ranges per passage. It considers faders, answer envelopes, sampler hit lengths, gates and retriggers. It does not inspect silence within the source or predict the length of effect tails. A rest is valid. Rehearse the flagged range if the gap was unexpected.
+
+### Open a part during musical gaps
+
+Supply `answer` on a non-lead part. The source must be one part on another deck from 1 to 4 and cover the entire answer. For an isolated source the player reads that stem. For a full recording it needs the vocal stem. The saved score pins the stem version.
+
+```json
+{"deck":3,"id":"B","start":4,"end":16,"cue_seconds":32,
+ "answer":{"source":1,"min_beats":1,"fade_beats":0.125,"threshold_db":-38,"floor":0.1}}
+```
+
+[PhraseAnswer](../Sources/FourFourRadio/Studio/PhraseAnswer.swift) measures stereo level in 1/64-beat bins at the resolved cue and playback rate. The source can loop. The measurement precedes EQ, sends and fader changes. The level must stay below threshold for at least the requested duration and both fades. The answer multiplies the fader by a smooth envelope. A floor of 0.1 keeps 10% of the fader gain outside each opening. FX tails can continue. Review `first_gaps_beats` and listen to the result. The detector follows signal level and cannot identify words.
+
 ## 11. Stems, loops and the sampler
 
 ### Separate or reuse a source
 
 Use `layer_sources` to find material or check known IDs. `request_stems` accepts one `id` or a list of distinct `ids`. Set `check_only:true` to inspect readiness without starting a job. The station runs one local separation job at a time. A request can return a queue position. Wait for the required files before preparing the passage.
+
+Use `layer_sources` with a stem to search prepared windows. Keep the returned track ID, `stem_set` and cue together. `compare_stems` accepts two to six choices and a duration of 0.1–8 seconds. Listening is optional. The [setup guide](../README.md#optional-stem-separation) covers separately installed models, versioned storage and the upgrade utility.
 
 A part with `stem:"vocals"` plays an isolated source. A full-record part with `stem_moves` can control drums, bass, vocals and instruments independently on the same deck. It needs all four aligned files. Separate lanes follow the original pitch-lock splice and loop seam. With all stem levels at 1 the deck uses the original recording. Only the changes require separated audio.
 
@@ -349,7 +366,7 @@ In a pair audition, a third-deck loop uses a distinct recording, four or eight b
 
 ### Capture and trigger a sample
 
-`sample_bank` with no arguments lists available cuts, phrases and recent master bounds. A source cut needs `id`, `name`, `start_seconds` and `seconds`. A master cut needs `name`, `master_beat` and `beats`. Both accept 0.02–8 seconds of sound. The master position belongs to the rolling output clock.
+`sample_bank` with no arguments lists available cuts, phrases and recent master bounds. A source cut needs `id`, `name`, `start_seconds` and either `seconds` or `beats`. Add `slice_beats` to produce a numbered set of up to 16 slices. A master cut needs `name`, `master_beat` and `beats`. Both accept 0.02–8 seconds of sound. The master position belongs to the rolling output clock.
 
 Put this `sampler` object in a deck 5 part with `start` and `end`. Omit `id`, `cue_seconds` and `stem`. The key identifies the source.
 
@@ -359,7 +376,7 @@ Put this `sampler` object in a deck 5 part with `start` and `end`. Omit `id`, `c
          {"beat":2,"note":"G4","keep_duration":true}]}
 ```
 
-To extract timing and accents from a cut, call `sample_bank` with `groove_key` and the source `bpm`. Apply the returned hits to another sound.
+Use a `groovebox` lane with `groove` to transfer timing and accents directly. `sample_bank` with `groove_key` can report the measurements. Only cuts made in seconds need a source BPM. `repertoire` with `groove_only:true` saves a reusable rhythm without audio. See [the sampler reference](Groovebox.md) for pattern changes, slice order, morphs and recall.
 
 One part retriggers its voice. Use overlapping parts for polyphony. Each pattern accepts 1–64 hits within one octave of the root. Pitch normally changes duration. Use `keep_duration` or `duration_beats` to separate them. Fitted lengths must be 0.5–2 times the source. Use `gate` to cut a sound shorter.
 
@@ -379,7 +396,7 @@ The engine mixes stereo at 48,000 frames per second. An ordinary block contains 
 
 ### Output routes
 
-| Route in build 112 | Backend and scheduled lead |
+| Route in build 128 | Backend and scheduled lead |
 | --- | --- |
 | Built-in or Bluetooth | `RadioQueueOutput` uses Audio Queue with a 0.5 second target. |
 | AirPlay | Select AirPlay as the Mac output first. Audio Queue targets three seconds of queued audio. |
@@ -392,6 +409,10 @@ Source — [Mix](../Sources/FourFourRadio/Audio/Mix.swift), [TimeStretch](../Sou
 ## 13. Recording and performance review
 
 The producer can render ahead, discard audio after a seek and resubmit blocks after an output change. The station updates played-set cues and the rolling master when the output reports presentation. The recorder logs a block after its writer accepts it. Speaker volume is downstream of both captures.
+
+The WAV writer resamples in floating point. Above 0.97 it progressively reduces both channels together toward a peak of 0.995 before conversion to 16-bit stereo. Tests exercise input buffers as short as one frame and verify the final frame count.
+
+For arranged passages the producer also captures up to 256 completed blocks of individual deck signals and the shared return. The largest history occupies 48 MiB of sample data. `recent_master.channel_ranges` reports the actual available intervals. An interval ends at a seek or an unavailable block. Specify `channels` with `master_beat`, `beats` and `name` on `sample_bank`. Decks 1–5 include their local processing. Channel 6 is the shared return alone. These signals precede the master limiter. A selected sum exceeding full scale is attenuated uniformly. Omitting `channels` reads the ordinary master, available for up to 128 beats.
 
 ### Three ways to inspect a performance
 
@@ -459,9 +480,13 @@ Automatic set review uses text, track credits and available cue evidence. It run
 
 ### Audio access
 
-Build 112 enables audio only for OpenAI API-key access with `gpt-6.3-astra` or a matching date-suffixed ID. This is an application check. The provider can still reject a request. Account access and the Anthropic adapter use text results.
+The app enables audio only for OpenAI API-key access with `gpt-6.3-astra` or a matching date-suffixed ID. This is an application check. The provider can still reject a request. Account access and the Anthropic adapter use text results.
 
 The playback allowance is off, 12 seconds or 30 seconds per turn. Each requested listening excerpt lasts 1–12 seconds. The app sends verified 24 kHz, 16-bit mono PCM. A later request retains the reference and listening report without resending the waveform. `clip_reports` maps current clip IDs to observations of up to 240 characters.
+
+### Reproduce the checks
+
+Run `DJ_REFERENCE_DIR="$PWD/Documentation" swift test --filter ReferenceTests` from the standalone project using the test environment below. This uses fixture tracks and a local provider response. Run `DJ_LONG_RENDER=1 swift test -c release --filter LongRenderTests` to exercise 7,200 seconds of generated signal in an accelerated renderer. This checks continuous capture and memory growth. Wireless routing, device timing and provider latency need a separate live test.
 
 ### Spending
 
@@ -522,7 +547,7 @@ Source — [PassageStartTests](../Tests/FourFourRadioTests/PassageStartTests.swi
 
 ## 18. Tool index for library and turn control
 
-These 18 functions appeared in a listener request with library memory, a set log and transport controls available. Analysed mix points and listening clips were off. The required fields come from the build 112 function definitions. A dash means the schema has no required top-level field. The selected operation can require additional arguments.
+These 18 functions appeared in a listener request with library memory, a set log and transport controls available. Analysed mix points and listening clips were off. The required fields come from the exported function definitions. A dash means the schema has no required top-level field. The selected operation can require additional arguments.
 
 | Function | Required fields | Result or effect |
 | --- | --- | --- |
@@ -555,14 +580,17 @@ Source — [Function definitions](tool-schemas.json), [ToolCatalog](../Sources/F
 
 ### Analysed mix points
 
-With live deck control and stem preparation available, enabling analysed mix points added the following 13 functions. These operations can use local analysis without a listening clip.
+With live deck control and stem preparation available, enabling analysed mix points adds the following 16 functions. These operations can use local analysis without a listening clip.
 
 | Function | Required fields | Result or effect |
 | --- | --- | --- |
 | `find_passages` | `kind` | Search local windows by sound. |
 | `layer_sources` | — | Inspect suitable layers and stems. |
 | `request_stems` | — | Check files or queue separation. |
-| `sample_bank` | — | List, cut or inspect samples. |
+| `sample_bank` | — | List, cut, slice, measure or resample. |
+| `groovebox` | — | Build a patch, sequence, transferred groove or rhythm morph. |
+| `check_plan` | `order` | Check cues, availability and timing before scheduling. |
+| `compare_stems` | `choices`, `seconds` | Measure or listen to separated parts. |
 | `compare_transitions` | `seconds`, `variants` | Measure alternative local renders. |
 | `compose_passage` | — | Resolve, read or change a draft. |
 | `check_handoff` | `passage`, `beat`, `seconds` | Measure attacks at a lead change. |
@@ -584,7 +612,7 @@ The full listener request offered four more functions. `find_loop_sources` retur
 | `find_loop_sources` | `target_bpm` | Find loop candidates for an audition. |
 | `rehearse_passage` | `passage`, `beat`, `seconds` | Hear the combined arrangement. |
 
-A separate library exploration request has its own list. It can inspect music and write notes without queue or transport control. In the audio-enabled test it exposed 13 functions. Check the current request before reusing any call from a listener turn.
+A separate library exploration request has its own list. It can inspect music and write notes without queue or transport control. Check the current request before reusing any call from a listener turn.
 
 Source — [Function definitions](tool-schemas.json), [ToolCatalog](../Sources/FourFourRadio/Director/ToolCatalog.swift), [StudioToolsTests](../Tests/FourFourRadioTests/StudioToolsTests.swift).
 

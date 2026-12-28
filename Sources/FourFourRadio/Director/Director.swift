@@ -111,6 +111,13 @@ struct Director {
       "trigger": listenerTurn ? "listener direction" : "background refill",
       "last_station_reply": lastReply, "library": compact ? catalog.djSummary : catalog.summary,
     ]
+    var current = current, playback = playback, queued = queued
+    var opened = false
+    var pausedSelection = listenerTurn && dj?.playing == false && current != nil
+    func choiceTiming(_ args: Object) -> BlendTiming? {
+      let open = pausedSelection && args["queue_action"] as? String != "append"
+      return BlendTiming(rawValue: args["timing"] as? String ?? (open ? "now" : "queued"))
+    }
     var clipBudget = canSendClips ? max(0, clipSeconds) : 0
     var brief = dj == nil ? Self.instructions : DJTurn.brief
     if clipBudget > 0 {
@@ -129,7 +136,7 @@ struct Director {
       }
     }
     let active = ([current].compactMap { $0 } + queued)
-    let activeByID = Dictionary(active.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    var activeByID = Dictionary(active.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     if mixPoints {
       context["mix_intents"] = active.filter { $0.mixIntent != MixIntent() }.map { $0.mixIntent.object(id: $0.id) }
       brief += """
@@ -143,6 +150,9 @@ struct Director {
       brief += "\nMix points are off. Omit mix_intents."
     }
     if let dj {
+      if listenerTurn && !dj.playing && dj.startOpening != nil {
+        brief += "\nFor a request to play a new set, use start_opening early once you have a suitable first record. Keep working on the same turn. Use deck_status for live timing and choose_tracks for successors with queued timing. If the opening needs precise cues, samples or layers from its first beat, you can prepare it first and use choose_tracks as usual. Never start for discussion or planning alone."
+      }
       if !dj.spoken { brief += "\n" + MixChat.brief }
       if listenerTurn, dj.playedSet != nil {
         brief += "\nFor a listener request for handwritten set notes, read_set for the actual performance, then finish with handwritten_set_notes alone. Use short specific musical observations where useful. Omit guesses. Never turn the request into a new programme. For ordinary discussion, answer normally."
@@ -156,11 +166,19 @@ struct Director {
         brief += "\n" + TransitionComparison.brief
         brief += """
 
+        check_plan can test a proposed lead order with draft IDs, auditions and final mix_intents together. It spends no audio allowance. Use deck_status for the live clock. A layer returning to its only lead can run before play_through. Keep all parts out of protected intervals.
         Search find_passages for local 2–16 bar sections by sound or rhythm, even on unfamiliar records.
+        For a ready layer, layer_sources(stem, bars, bpm) searches prepared tracks and measures that part. Keep the returned id, stem, stem_set and cue_seconds together. Energy can include bleed. Compare by ear if useful.
         If you want to change a score that's already running, check deck_status for rendering_parts, its ID and render_beat (ahead of the listener). Use revise_passage with a future whole at_beat allowing time for preparation. You can extend a loop and its lead, move a bass exchange, fade a layer to zero, add parts or exit back to the lead. Preserve lead order. Ordinary edit targets come after the join. stem_moves replaces future stem targets for that part. Only one change can wait. Check the receipt.
+        master_checks point to four seconds of completed master audio at at_s. Use review_performance(start_seconds, seconds, listen) to investigate. Timing and bass attacks are estimates against the deck tempo. Open vocal routes or prominent layers do not prove a clash. Preserve intentional breaks and drops. When useful, save an observation about what actually played.
+        rehearsal_checks compare stereo samples the output accepted with the same stereo rehearsal window before speaker volume, for scheduled two-track auditions and full passages. A common offset can affect the entire mix, including deliberate live edits. This cannot establish a clash between decks. Use at_s and seconds with review_performance to investigate if needed. Missing checks mean unknown.
         review_performance checks the actual presented master. Omit arguments for recent bounds and finished recording IDs. Choose a short window and optional rehearsal reference. Controls are snapshots. When audio is available, listen:true spends clip seconds. Never claim hearing from levels alone.
         repertoire holds your selected arrangements, transitions, grooves and samples across models and sets. Search for ideas and save anything worth revisiting, including a recent played passage by ID. Master samples saved there persist locally. Record notes and how to adapt the material. Only attribute real listener remarks to feedback. Recall prepares a version for editing or audition without scheduling it. These tools are optional.
         """
+        let comparisons = dj.sampleBank.recent.verification.recent.suffix(2)
+        if !comparisons.isEmpty { context["rehearsal_checks"] = comparisons.map(\.info) }
+        let checks = dj.sampleBank.recent.checks(limit:2)
+        if !checks.isEmpty { context["master_checks"] = checks }
         let phrases = dj.sampleBank.phrases.map(\.name)
         if !phrases.isEmpty { context["saved_phrases"] = phrases }
         let pads = dj.sampleBank.saved
@@ -181,8 +199,11 @@ struct Director {
           }
         }
         if !dj.spoken { brief += "\n" + MixChat.passageBrief }
+        context["tracks_with_stems"] = catalog.passageIndex.prepared.count
         if dj.stems != nil {
-          brief += "\nIf isolation would help, request_stems for a current, queued or discovered recording. Preparation is local and asynchronous. Plan ahead, continue mixing and check later with check_only. Ready parts appear in layer_sources. If a stem isn't ready, another layer can still work."
+          brief += "\n" + StemSet.brief
+          context["preferred_separator"] = StemSet.automatic?.model.rawValue ?? "original"
+          context["separation_models"] = StemSet.Model.allCases.filter(\.ready).map(\.rawValue)
         }
         if clipBudget > 0 { brief += "\nUse rehearse_passage for an actual mixed excerpt when useful. It shares the listen allowance. Only claim listening after the requested clip arrives." }
       }
@@ -193,6 +214,7 @@ struct Director {
       context["is_playing"] = dj.playing
       context["last_station_reply"] = nil
       if let spending {
+        brief += "\nLarge tool results use columns and rows in order. Repeated deck_status can name unchanged fields from the preceding noncompact status. read_result(local_result number) retrieves the complete original snapshot within this turn. Ask for it when needed."
         brief += "\n" + DJTurn.operatingBrief + "\n" + DJTurn.operatingResearch
         brief += "\nUse these keys with sound, sound_min or sound_max: " + LibrarySoundIndex.traits.joined(separator:", ") + "."
         context["dj_budget"] = await spending.context()
@@ -274,7 +296,7 @@ struct Director {
     }
     context["layer_status"] = playback.layerSummary
     context["layer_sources"] = playback.layerDetail
-    let onDeck = active.map(\.id)
+    var onDeck = active.map(\.id)
     let near = compact ? Array(onDeck.prefix(3)) : onDeck
     addNotes(near, to: &context, scope: .queue)
     let requested = listenerTurn ? instructions.last.flatMap(RadioMaterial.requested) : nil
@@ -339,6 +361,18 @@ struct Director {
       research = session
       return session
     }
+    let review = dj?.recordingReview
+    if let review {
+      brief = RecordingReview.brief
+      if compact { brief += "\nRows follow column order. Use read_result with the local_result number for original JSON." }
+      context = ["recording":review.id.uuidString,"focus_seconds":review.focus,
+                 "clip_seconds_available":clipBudget,"timeline":review.outline,
+                 "tracks":review.credits,"direction":instructions.last ?? ""]
+      context["dj_budget"] = await spending?.context()
+      if !review.levels.isEmpty { context["level_checks"] = review.levels.map(\.info) }
+      if !review.handovers.isEmpty { context["nearby_lead_changes"] = review.handovers.map(\.info) }
+      seen = Set(review.credits.keys)
+    }
     let splitOpening = usesAstraCache && dj != nil
     func opening() throws -> [Object] {
       if let counts = dj?.searches.counts, !counts.isEmpty { context["saved_searches"] = counts }
@@ -360,6 +394,16 @@ struct Director {
     var previews = TransitionPreview()
     var auditions: [String: TransitionTake] = [:]
     var delivered: [String: TransitionTake] = [:]
+    // Keep all choices selectable, but retain at most four stereo renders.
+    var recentTakes: [String] = []
+    var returnedConflicts = Set<String>()
+    func remember(_ id: String, _ take: TransitionTake) {
+      auditions[id] = take
+      guard take.reference != nil else { return }
+      recentTakes.removeAll { $0 == id }
+      recentTakes.append(id)
+      if recentTakes.count > 4 { auditions[recentTakes.removeFirst()]?.reference = nil }
+    }
     var loopIDs = Set<String>()
     let studio = PassageStudio(chat:dj?.chat ?? MixChat(),bank:dj?.sampleBank ?? RadioSampleBank())
     var missingToolCall = false
@@ -368,7 +412,7 @@ struct Director {
     var previousSearches = [Data]()
     var inspected: [String: Object] = [:]
     var sources: [URL] = []
-    var webAvailable = web
+    var webAvailable = web && review == nil
     // Claude signs thinking against the original tools, system and message prefix.
     // Keep that schema for the whole selection. Enforce each round's allowed
     // local calls at dispatch, and append the closing instruction to messages.
@@ -379,6 +423,7 @@ struct Director {
     var resumingServerTurn = false
     var displayed = 0
     var pendingClips = [AudioComparison.Passage]()
+    var delivery = ToolDelivery()
     var usageTotal = DescriptionTotals()
     for round in 1...roundLimit {
       try Task.checkCancellation()
@@ -410,6 +455,7 @@ struct Director {
         turns.append([
           "role": "user",
           "content":
+            review != nil ? "Last request for this review. Report your observations with reply or plain text." :
             dj != nil ? "Last request for this turn. Finish now with a text answer, reply or choose_tracks." :
             "Call only choose_tracks now, using eligible IDs already supplied. If none fits the direction, use an empty list and explain why.",
         ])
@@ -535,6 +581,56 @@ struct Director {
            let key = try? JSONSerialization.data(withJSONObject: [toolName, args], options: [.sortedKeys]) {
           searches.append(key)
         }
+        if let review {
+          guard recognized, RecordingReview.tools.contains(toolName) || toolName == "reply" else {
+            results.append(toolOutput(call,"Only recorded set review is available."))
+            continue
+          }
+          if toolName == "review_performance" {
+            if let id = args["recording"] as? String, UUID(uuidString:id) != review.id {
+              results.append(toolOutput(call,"Review only the selected recording."))
+              continue
+            }
+            args["recording"] = review.id.uuidString
+          }
+          if toolName == "reply" {
+            selection = Selection(ids:[],reason:DJTurn.clean(args["message"] as? String ?? ""),notes:notes,sources:[],replyOnly:true)
+            continue
+          }
+          if toolName == "save_note" {
+            let ids = args["track_ids"] as? [String] ?? []
+            guard !ids.isEmpty, ids.allSatisfy({ review.credits[$0] != nil }) else {
+              results.append(toolOutput(call,"Attach recording track IDs to the observation."))
+              continue
+            }
+            args["source"] = "Recorded set review · " + review.id.uuidString
+            args["tags"] = ["recording-review"]
+            args["key"] = "Performance " + review.id.uuidString + " · " + String((args["key"] as? String ?? "").prefix(48))
+          }
+        }
+        let choosing = toolName == "choose_tracks"
+        let finalCall = recognized && (choosing || (toolName == "reply" && dj != nil))
+        var intents = [String:MixIntent]()
+        var plannedSongs = activeByID
+        if mixPoints && finalCall {
+          let ids = choosing ? (args["ids"] as? [String] ?? []) : []
+          for id in ids where plannedSongs[id] == nil && seen.contains(id) {
+            plannedSongs[id] = catalog.byID[id]
+          }
+          do {
+            intents = try MixIntent.parse(args["mix_intents"],allowed:plannedSongs,
+                                          playing:current?.id,position:playback.position)
+          } catch {
+            if round < roundLimit {
+              results.append(toolOutput(call,error.localizedDescription))
+              continue
+            }
+            // Keep valid records at the request limit. Retain existing
+            // directions when the optional replacement could not be parsed.
+            await transcript?(.result(round,tool:toolName,value:"Omitted invalid timing. " + error.localizedDescription))
+          }
+          for id in ids where intents[id] == nil { intents[id] = activeByID[id]?.mixIntent }
+        }
         var accepted = [TransitionTake]()
         if recognized, (canSendClips || mixPoints), dj != nil, ["choose_tracks", "reply"].contains(toolName),
            let raw = args["use_auditions"] {
@@ -549,16 +645,30 @@ struct Director {
           }
         }
         var performances = [PassagePlayer]()
-        if recognized, mixPoints, dj != nil, ["choose_tracks","reply"].contains(toolName), args["use_passages"] != nil {
+        if finalCall, mixPoints, dj != nil, args["use_passages"] != nil || !accepted.isEmpty {
           do {
-            let ready = try await studio.runs(args["use_passages"])
-            if !ready.isEmpty, let control = dj?.deckControl {
-              let issue = await control(.validate(ready.map(\.score)))
+            let plans = try studio.plans(args["use_passages"])
+            let check = PlanCheck.inspect(scores:plans,takes:accepted,songs:plannedSongs,intents:intents)
+            if !check.issues.isEmpty {
+              let reason = check.issues.joined(separator:" ")
+              await transcript?(.result(round,tool:toolName,value:reason))
+              // Ask once about each conflict. On a repeated conflict or the
+              // last call retain valid choices and the listener's directions.
+              if !finish, returnedConflicts.insert(reason).inserted {
+                results.append(toolOutput(call,"Nothing scheduled. " + reason + " Revise the plan or omit the conflicting choices."))
+                continue
+              }
+              memoryIssue = "Omitted conflicting transitions. " + reason
+            }
+            accepted = check.takes
+            if choosing, pausedSelection, choiceTiming(args) == .now {
+              try PassageRack().validate(check.scores,live:nil,order:[])
+            } else if !check.scores.isEmpty, let control = dj?.deckControl {
+              let issue = await control(.validate(check.scores))
               if issue.hasPrefix("Rejected") { throw PlayerIssue(issue) }
             }
-            performances = ready
-          }
-          catch {
+            performances = try await studio.prepareRuns(check.scores)
+          } catch {
             try Task.checkCancellation()
             let problem = (error as? PlayerIssue)?.localizedDescription ?? "Could not prepare deck audio."
             if !finish {
@@ -569,6 +679,28 @@ struct Director {
           }
         }
         switch recognized ? toolName : "" {
+        case "read_result" where compact:
+          answer = delivery.read(args)
+        case "start_opening":
+          guard listenerTurn, !opened, selection == nil, let dj, !dj.playing, let open = dj.startOpening,
+                let id = args["id"] as? String, seen.contains(id), !blocked.contains(id),
+                let song = catalog.byID[id] else {
+            answer = "Opening unavailable. Choose a single eligible library record while stopped."
+            break
+          }
+          do {
+            let live = try await open(song)
+            guard live.song?.id == id else { throw CancellationError() }
+            playback = live
+            current = song
+            pausedSelection = false
+            opened = true
+            onDeck = [id]
+            activeByID = [id:song]
+            queued = []
+            answer = try Self.json(["started":id,"position_seconds":live.position,
+              "next":"Continue this set. Leave the opening out of successor ids. Use deck_status before scheduling."])
+          } catch let issue as PlayerIssue { answer = issue.localizedDescription }
         case "request_stems":
           guard mixPoints, let jobs = dj?.stems, (args["id"] == nil) != (args["ids"] == nil) else {
             answer = "Supply a known recording ID or a list of ids."
@@ -581,7 +713,7 @@ struct Director {
           let single = args["id"] as? String
           let ids = single.map { [$0] } ?? (args["ids"] as? [String] ?? [])
           do {
-            let status = try await studio.stemRequests(ids,jobs:jobs,checkOnly:args["check_only"] as? Bool == true,
+            let status = try await studio.stemRequests(ids,jobs:jobs,checkOnly:args["check_only"] as? Bool == true, set:try StemSet.request(args), original:args["model"] as? String == "original",
               library:catalog,active:activeByID) { id in
                 seen.contains(id) || onDeck.contains(id) || loopIDs.contains(id) || research?.knows(id) == true
                   || history.suffix(20).contains(id)
@@ -589,15 +721,36 @@ struct Director {
             if let single, let value = status[single] { answer = value }
             else { answer = try Self.json(status) }
           } catch let issue as PlayerIssue { answer = issue.localizedDescription }
+        case "check_plan":
+          guard dj != nil, mixPoints else { break }
+          do {
+            let checked = try studio.checkPlan(args,library:catalog,active:activeByID,delivered:delivered) {
+              seen.contains($0) || onDeck.contains($0)
+            }
+            answer = try Self.json(checked)
+          } catch { answer = error.localizedDescription }
         case "compare_transitions":
           guard dj != nil, mixPoints else { break }
           do {
             let compared = try await TransitionComparison.run(args,studio:studio,library:catalog,active:activeByID,
-              current:current,playback:playback,next:queued.first?.id,firstID:auditions.count+1) { id in
+              current:current,playback:playback,next:queued.first?.id,firstID:auditions.count+1,
+              allowance:canSendClips ? clipBudget : 0) { id in
                 seen.contains(id) || onDeck.contains(id) || research?.knows(id) == true
               }
-            answer = try Self.json(compared.response)
-            auditions.merge(compared.takes) { old,_ in old }
+            var response = compared.response
+            if !compared.clips.isEmpty {
+              let receiver = memory == nil ? nil : try djLibrary()
+              for clip in compared.clips {
+                clipBudget -= clip.seconds
+                if let receiver { receiver.addAudition(clip,ids:clip.trackIDs) }
+                else { attachments.append(clip) }
+              }
+              response["seconds_left"] = clipBudget
+            }
+            answer = try Self.json(response)
+            for id in compared.takes.keys.sorted(by:{ $0.localizedStandardCompare($1) == .orderedAscending }) {
+              if let take = compared.takes[id] { remember(id,take) }
+            }
           } catch {
             try Task.checkCancellation()
             answer = (error as? PlayerIssue)?.localizedDescription ?? "Cannot compare these alternatives."
@@ -625,13 +778,13 @@ struct Director {
             try Task.checkCancellation()
             answer = (error as? PlayerIssue)?.localizedDescription ?? "Cannot use that saved performance."
           }
-        case "revise_passage", "shape_delay", "groovebox", "sample_bank", "layer_sources", "compose_passage", "rehearse_passage", "check_handoff", "deck_status", "schedule_passage":
+        case "compare_stems", "revise_passage", "shape_delay", "groovebox", "sample_bank", "layer_sources", "compose_passage", "rehearse_passage", "check_handoff", "deck_status", "schedule_passage":
           guard let dj, mixPoints else { break }
           do {
             let result = try await studio.perform(toolName,args:args,dj:dj,library:catalog,active:activeByID,
               allowance:canSendClips ? clipBudget : 0) { id in
                 seen.contains(id) || onDeck.contains(id) || loopIDs.contains(id) || research?.knows(id) == true
-                  || (["sample_bank","layer_sources","deck_status"].contains(toolName) && history.suffix(20).contains(id))
+                  || (["compare_stems","sample_bank","layer_sources","deck_status"].contains(toolName) && history.suffix(20).contains(id))
               }
             answer = result.0
             if let clip = result.1 {
@@ -654,17 +807,6 @@ struct Director {
           }
         case "reply" where dj != nil:
           if selection == nil, let dj {
-            var intents: [String: MixIntent] = [:]
-            if mixPoints, args["mix_intents"] != nil {
-              do {
-                intents = try MixIntent.parse(args["mix_intents"], allowed: activeByID,
-                  playing: current?.id, position: playback.position)
-              } catch {
-                if round < roundLimit { answer = error.localizedDescription; break }
-                await transcript?(.result(round, tool: toolName,
-                  value: "Omitted invalid timing. " + error.localizedDescription))
-              }
-            }
             selection = Selection(ids: [], reason: DJTurn.clean(args["message"] as? String ?? ""),
               notes: String((args["notebook"] as? String ?? notes).prefix(3000)),
               sources: Array(sources.prefix(8)), setPlan: (args["set_plan"] as? String).map { String($0.prefix(3000)) },
@@ -738,7 +880,7 @@ struct Director {
               live: live, enabled: mixPoints, scheduled:base, loopSong:loopSong)
             try Task.checkCancellation()
             let id = "mix-\(auditions.count + 1)"
-            auditions[id] = result.take
+            remember(id,result.take)
             clipBudget -= request.seconds
             let offset = String(format: "%.3f", result.offset)
             let label = "Mixed audition \(id) · \(a) → \(b) · \(request.seconds)s from \(offset)s relative to mix start"
@@ -971,7 +1113,7 @@ struct Director {
             let memo = args["notebook"] as? String ?? (dj == nil ? nil : notes)
           {
             let reason = comment ?? ""
-            guard let timing = BlendTiming(rawValue: args["timing"] as? String ?? "queued") else {
+            guard let timing = choiceTiming(args) else {
               answer = "Use queued or now for timing."
               break
             }
@@ -980,26 +1122,9 @@ struct Director {
               answer = "Use append or replace for queue_action."
               break
             }
-            var intents: [String: MixIntent] = [:]
-            if mixPoints {
-              var allowed = activeByID
-              for id in ids { allowed[id] = catalog.byID[id] }
-              do {
-                intents = try MixIntent.parse(args["mix_intents"], allowed: allowed,
-                  playing: current?.id, position: playback.position)
-              } catch {
-                if round < roundLimit { answer = error.localizedDescription; break }
-                // A bad optional timing hint at the call limit must not lose a valid
-                // successor. Keep the existing deck directions and disclose the issue.
-                intents = [:]
-                await transcript?(.result(round, tool: toolName,
-                  value: "Kept the tracks and omitted invalid timing. " + error.localizedDescription))
-              }
-              for id in ids where intents[id] == nil { intents[id] = activeByID[id]?.mixIntent }
-            }
             selection = Selection(
               ids: ids, reason: dj == nil ? String(DJNote.plainText(reason).prefix(1200)) : DJTurn.clean(reason), notes: String(memo.prefix(3000)),
-              sources: Array(sources.prefix(8)), timing: listenerTurn ? timing : .queued,
+              sources: Array(sources.prefix(8)), timing: listenerTurn && !opened ? timing : .queued,
               queueAction: action, setPlan: (args["set_plan"] as? String).map { String($0.prefix(3000)) })
             if let dj { selection?.applyWork(args, turn: dj, listenerTurn: listenerTurn) }
             for request in args["handovers"] as? [Object] ?? [] {
@@ -1037,8 +1162,11 @@ struct Director {
             "Select up to \(dj == nil ? 4 : DJTurn.maxTracks) distinct eligible IDs from your results."
         default: break
         }
-        await transcript?(.result(round, tool: toolName, value: answer, arguments: args, library: catalog))
-        results.append(toolOutput(call,answer))
+        let sent = compact ? delivery.compact(toolName,answer,args:args) : answer
+        var event = DirectorMessage.result(round,tool:toolName,value:sent,arguments:args,library:catalog)
+        event.delivery = .init(tool:String(toolName.prefix(60)),bytes:sent.utf8.count,original:answer.utf8.count)
+        await transcript?(event)
+        results.append(toolOutput(call,sent))
       }
       if let research { attachments += research.takeClips() }
       if dj != nil, object["stop_reason"] as? String != "pause_turn" {
@@ -1097,6 +1225,7 @@ struct Director {
         displayed = 0
         repeatedSearches = 0
         previousSearches = []
+        delivery.newContext()
         suppliedNotes.removeAll()
         continue
       }

@@ -80,7 +80,7 @@ final class ComparisonMeter {
     }
     guard let a = times.map(\.1).min(), let b = times.map(\.1).max() else { return }
     let spans: [Range<Double>]
-    if let path = vocalFile ?? StemSeparationService.radioStems(for:song.url)["vocals"],
+    if let path = vocalFile ?? RadioStems.available(song.url)["vocals"],
        let reader = try? PCMReader(path),
        let original = try? PCMReader(song.url),
        abs(Double(reader.length)/reader.processingFormat.sampleRate-Double(original.length)/original.processingFormat.sampleRate) <= 0.05,

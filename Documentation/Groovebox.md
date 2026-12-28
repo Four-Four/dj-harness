@@ -22,7 +22,7 @@ For an original oscillator, supply one cycle as 4–128 equally spaced values in
 
 The model can also send an original one-shot in the tool arguments. Supply only `pcm16` and `sample_rate` inside `patch`. Use base64-encoded mono, signed 16-bit little-endian PCM without a file header. The rate is 8,000–48,000 Hz. The minimum length is 20 ms. The maximum is 8,192 samples, about 341 ms at 24 kHz. Model output limits may be lower. A patch or single cycle usually takes far fewer tokens. DJ Harness accepts no file paths, download URLs or executable code here.
 
-For a local sound, call `sample_bank` with a recording ID and crop. Omit `stem` to take the full mix. A stem must already be available. The model can use `request_stems` when local stem separation is configured.
+For a local sound, call `sample_bank` with a recording ID and crop. Omit `stem` to take the full mix. A stem must already be available. Use `request_stems` to prepare [different versions](../README.md#alternative-separators-on-apple-silicon) and `compare_stems` to audition them at the same source time. Add the chosen `stem_set` key beside `stem` in the cut. Omit the key to use the default stems. The saved pad retains the choice.
 
 ```json
 {"name":"Tick","id":"<recording>","stem":"drums","start_seconds":42.15,"seconds":0.15}
@@ -59,6 +59,32 @@ Inspect with `{"based_on":"<pattern key>"}`. To make a variation, replace whole 
 {"based_on":"<pattern key>","name":"Metal break","remove":["open"],"lanes":[{"name":"closed","sound":"shaker","grid":"..x. ...4","gain":0.4}]}
 ```
 
+## Check pitch and timing
+
+Build 116 adds `check_key` to `sample_bank`. The call below runs the playback renderer locally. Use `hear_key` in place of `check_key` to send the processed audio when the session permits it.
+
+```json
+{"check_key":"<cut key>","bpm":122,"hit":{"beat":0,"pitch":4}}
+```
+
+At +4 semitones a 2.182-second cut plays in 1.732 seconds by default. Add `"keep_duration":true` to hold the original length or `"duration_beats":4` to fit the cut to four beats at 122 BPM. A gate trims the result. The preview uses the same pitch, time, gate and reverse processing as the sequencer. Use a single hit at beat zero. A pattern key with only `bpm` rebuilds its lanes at that tempo.
+
+For an exposed vocal, start within two semitones and about 4% of its natural length. For sustained deck parts, try tempo changes within 3% first. These are listening suggestions. The full ranges remain available. `tuning_checks` includes the lane and source key for risky hits inside a pattern. A stem cut also reports its level relative to the source mix and, when measurable, its correlation with the remaining signal. These values cannot establish separation quality by themselves.
+
+## Compare layers
+
+`layer_checks` in a draft suggests places where several musical parts have high fader settings. Use `check_handoff` for a local measurement or `rehearse_passage` to hear the same window. Try the complete mix first. Repeat with a pad muted.
+
+```json
+{"passage":"<draft>","beat":176,"seconds":8,"mute_parts":[5]}
+```
+
+Part numbers start at 1 in the draft. Part 5 can be on any deck. `mute_parts` removes those signals from the mix, shared effects and sidechain triggers. `solo_parts` retains the original sidechain triggers. Both operate on a rehearsal copy.
+
+The `midrange` report lists the parts that overlap most strongly in a half-second window and their approximate RMS levels in dBFS, in matching order. It measures 250 Hz to 4 kHz after channel processing and before shared effects. It counts parts above −40 dBFS and within 12 dB of the loudest. A pad counts as one part even when several lanes play.
+
+To remove a layer, use `compose_passage` with `{"based_on":"<draft>","remove_parts":[5]}`. To replace one pad, send `based_on`, `replace_part` and a `parts` array containing one complete channel 5 part. Sending replacement parts for deck 5 without `replace_part` replaces all pads on that deck.
+
 ## Preview, schedule and recall
 
 For an audio-capable session with an allowance, `sample_bank` accepts `{"hear_key":"<pattern key>"}`. It sends up to 12 seconds. Optional `start_seconds` and `seconds` select a shorter window relative to the pad. Clip cost rounds up to a whole second. Creating and using a pattern work without audio access.
@@ -75,3 +101,53 @@ Include the pattern in `compose_passage` alongside a lead. The key alone repeats
 Use `rehearse_passage` to listen in context. Use `schedule_passage` for a prepared passage on the current queue, `choose_tracks` with `use_passages` for new leads, or `revise_passage` to add a layer at a future beat of a running passage. The deck display shows the pattern name, lanes, current bar’s steps and onset counter.
 
 The bank keeps the last 64 pads, including cuts, patches and patterns. Save a key or passage with `repertoire` for longer-term use. A pattern stores the patch settings and the identity, file version and crop of each local source. A local recording or stem must still be available and unchanged. PCM sent directly as a patch stays in the recipe. The model can recall and edit a pattern after the original pads leave the bank.
+
+## Change one rhythm into another
+
+Use `sample_bank` to cut a phrase of up to eight seconds. A cut made with `beats` carries its length in beats. If the cut was made in seconds, supply its source BPM inside `groove`. Keep each returned key. These two calls to `groovebox` create equal-length patterns.
+
+```json
+{"name":"A","beats":4,"lanes":[{"name":"top","sound":"rim","groove":{"key":"PAD_A","band":"high","min_velocity":0.45}}]}
+```
+
+```json
+{"name":"B","beats":4,"lanes":[{"name":"top","sound":"hat","groove":{"key":"PAD_B","band":"high","gate":0.15}}]}
+```
+
+A lane can use a preset voice, a patch or a library cut. The low and high filters measure energy in a band. One instrument can trigger both. Use `sample_bank` with `groove_key`, `band` and `summary_only:true` to inspect counts. Omit `summary_only` to inspect the timing and velocity of each hit. The detector works in 2 ms steps and keeps at most 64 strong attacks. Groove hits already carry their timing and ignore the pattern swing control.
+
+Use the two resulting pattern keys to build a third pattern.
+
+```json
+{"name":"Exchange","based_on":"KEY_A","morph_to":"KEY_B","cycles":8,"bpm":125}
+```
+
+This example lasts 32 beats. The engine matches events with the same lane name and nearest sixteenth. Each matched group changes in one cycle. Unmatched hits disappear or enter. The exchange starts on subdivisions and leaves the main beats until later. Original hit times stay intact. A usable pair needs at most 12 lanes in total, with grids, hits or grooves. Slice orders are separate. The output can span 3–32 cycles and at most 64 beats or 40 seconds. Schedule one complete pass if the first pattern should stay out after the change.
+
+To reorder a sliced phrase directly, use its `slice_set` as the lane sound and an `order` array. Positive integers use the original slice positions, negative integers play backwards and zero rests. Use `solo_lanes` or `mute_lanes` on `check_key` or `hear_key` to inspect a layer separately.
+
+## Reuse the result
+
+The following commands refer to keys returned by earlier calls. For a new version of a pattern, send `groovebox` with `based_on` and a lane containing only its name and replacement sound. To keep a rhythm without audio use `repertoire`.
+
+```json
+{"action":"save","name":"Pickup","key":"PAD_A","groove_only":true,"band":"high"}
+```
+
+Pass the returned item ID to a new lane as `"groove":{"item":"ITEM_ID"}`. To keep a complete arrangement save its passage ID. On recall, use the new draft ID with `compose_passage`.
+
+```json
+{"based_on":"DRAFT","edits":[{"part":2,"sample_key":"NEW_PAD","transpose":2}]}
+```
+
+Part numbers start at 1. The edit keeps the beat positions, EQ and sends. Transposition preserves duration and rejects a resulting pitch outside ±12 semitones. Apply it to the sounds intended to move in pitch. Transposing an entire drum pattern also shifts its drums.
+
+## Capture the last few beats
+
+Read `recent_master.channel_ranges` from `sample_bank`. Choose a range entirely inside one available interval. For example, the following call captures decks 2 and 5 together if the four beats starting at beat 124 are available.
+
+```json
+{"name":"Two layers","master_beat":124,"beats":4,"channels":[2,5]}
+```
+
+Select `[6]` for the shared effects return. The individual deck signals include their own insert effects. The shared return can contain contributions from several records. Omitting `channels` captures the actual master. These are temporary pads. Save one to the repertoire to keep the sound after the session ends.

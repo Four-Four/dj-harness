@@ -100,7 +100,7 @@ struct StudioToolsTests {
       for j in 0..<960 { frames[i+j] = Stereo(repeating:Float(level*sin(Double(j)*0.5))) }
     }
     let groove = RadioSample(cut:cut.cut,frames:frames,peak:1,duration:2)
-    let hits = try groove.groove(bpm:120)
+    let hits = try groove.measureGroove(bpm:120).hits
     try #require(hits.count == 4)
     #expect(abs(hits[1].beat-0.292) < 0.005 && abs(hits[2].beat-1.012) < 0.005)
     #expect(hits[1].velocity! < hits[2].velocity! && hits[2].velocity! < hits[0].velocity!)

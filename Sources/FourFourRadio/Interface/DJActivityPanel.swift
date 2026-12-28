@@ -7,6 +7,7 @@ struct DJActivityPanel: View {
   let station: Station
   let showChat: () -> Void
   let showLog: () -> Void
+  let showRecordings: () -> Void
   @Environment(\.colorScheme) private var scheme
   @State private var plan = ""
   @State private var fullPlan = false
@@ -28,6 +29,11 @@ struct DJActivityPanel: View {
       Divider()
       ScrollView {
         VStack(alignment: .leading, spacing: 16) {
+          if work.usage.replies > 0 { DJUsageBreakdown(usage:work.usage) }
+          if playing || !station.recentComparisons.isEmpty { MasterCheckView(station:station) }
+          Button(action:showRecordings) {
+            Label("Recordings",systemImage:"waveform").fontWeight(.semibold)
+          }.buttonStyle(.plain).foregroundStyle(palette.accent).help("Browse recordings and review a set")
           ReviewControls(queue: station.reviews, station: station,
                          enabled: spending.policy != .local && !budget.disabled, accent: palette.accent)
           if !plan.isEmpty {
@@ -167,6 +173,15 @@ private struct DJWorkRow: View {
         Text("Set plan").font(.callout.bold())
         Text(verbatim: plan).foregroundStyle(.secondary).textSelection(.enabled)
       }
+      if expanded, let seconds = item.apiSeconds, seconds > 0 {
+        Text("Waiting for model · \(seconds.formatted(.number.precision(.fractionLength(1))))s total")
+          .font(.caption).foregroundStyle(.secondary)
+        if let sizes = item.toolBytes, !sizes.isEmpty {
+          let tools = sizes.sorted { $0.value > $1.value }.prefix(3)
+          Text(tools.map { $0.key + " " + $0.value.formatted(.byteCount(style:.file)) }.joined(separator:" · "))
+            .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+        }
+      }
       if expanded, let reports = item.clipReports, !reports.isEmpty {
         Text("Listening").font(.callout.bold())
         ForEach(reports.indices, id: \.self) { i in
@@ -182,6 +197,10 @@ private struct DJWorkRow: View {
       if !item.receipts.isEmpty {
         Label(item.receipts.joined(separator: "\n"), systemImage: "checkmark.circle")
           .font(.callout).foregroundStyle(accent).lineLimit(expanded ? nil : 3)
+      }
+      if !item.openingMetrics.isEmpty {
+        Text(item.openingMetrics).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+          .help("Time from the request to the first audio buffer the device reported playing and to the DJ’s completed plan.")
       }
       if !item.metrics.isEmpty {
         Text(item.metrics).font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)

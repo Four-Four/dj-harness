@@ -87,6 +87,7 @@ struct LiveRevision {
         if targets.isEmpty { events.append(.init(stem:stem,beat:t+1,gain:1,echo:0,reverb:0)) }
       }
       draft.parts[i].stem_moves = events+targets
+      draft.parts[i].stem_set = old.stem_set
     }
     draft.parts += extra
     try draft.validate()

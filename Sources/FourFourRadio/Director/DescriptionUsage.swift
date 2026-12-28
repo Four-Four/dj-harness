@@ -164,10 +164,16 @@ struct DescriptionUsage: Codable, Sendable, Equatable {
       }
     }
 
-    func estimate(_ t: Tokens) -> Double {
+    func components(_ t: Tokens) -> (plain:Double, read:Double, write:Double, output:Double) {
       let plain = Double(t.input - t.cached - t.written)
       let write = 1.25 * Double(t.written - t.longWrites) + 2 * Double(t.longWrites)
-      return ((plain + write) * input + Double(t.cached) * cached + Double(t.output) * output) / 1_000_000
+      return (plain * input / 1_000_000, Double(t.cached) * cached / 1_000_000,
+              write * input / 1_000_000, Double(t.output) * output / 1_000_000)
+    }
+
+    func estimate(_ t: Tokens) -> Double {
+      let cost = components(t)
+      return cost.plain + cost.read + cost.write + cost.output
     }
   }
 }

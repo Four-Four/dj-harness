@@ -15,6 +15,11 @@ struct MixIntent: Sendable, Equatable {
   var latestArrival: Double { min(protected.map(\.lowerBound).min() ?? .infinity, playThrough ?? .infinity,
                                  exitBefore ?? .infinity) }
 
+  func permitsSample(from start: Double, to end: Double) -> Bool {
+    start >= (enterAfter ?? 0) && end > start && end <= (exitBefore ?? .infinity)
+      && !protected.contains { $0.overlaps(start..<end) }
+  }
+
   func speechRoom(at position: Double, rate: Double) -> Double {
     var seconds = Double.infinity
     for range in protected where range.upperBound > position {

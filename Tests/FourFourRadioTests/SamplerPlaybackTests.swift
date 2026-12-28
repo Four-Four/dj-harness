@@ -32,7 +32,7 @@ extension SamplerTests {
         let brief = try AstraPayload.developer(body)
         #expect(brief.contains("sample_bank") && brief.contains("repeat_beats") && brief.contains("hear_key"))
         let schemas = try Director.json(body["tools"]!)
-        for control in ["shape_delay","feedback_filter","depth_db","groove_key","master_beat","save_as","until_cycle"] {
+        for control in ["shape_delay","feedback_filter","depth_db","groove_key","master_beat","save_as","until_cycle","slice_beats"] {
           #expect(schemas.contains(control))
         }
         #expect(brief.contains("Channel 5") && brief.contains("duck") && brief.contains("feedback_filter"))
@@ -86,6 +86,7 @@ extension SamplerTests {
         if let bank {
           let text = try Director.json(bank)
           #expect(text.contains("start_seconds") && !text.contains("hear_key"))
+          #expect(text.contains("slice_beats") && text.contains("repeat_beats"))
         }
       }
     }

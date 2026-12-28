@@ -94,21 +94,19 @@ final class DeckStems {
     return PassageAutomation(lane,frames:frames)
   }
 
-  func cacheLoopFrame(_ cut: TimeStretch.Splice, count: Int, seam: Int) throws {
+  func beginLoop(count: Int, from cue: Double, duration: Double) {
     for lane in lanes {
-      if lane.loop.isEmpty { lane.loop.reserveCapacity(count+seam) }
-      lane.loop.append(try lane.read(cut))
+      lane.pages.confineLoop(from:cue,duration:duration)
+      lane.loop.reserveCapacity(count)
     }
   }
 
-  func finishLoop(count: Int, seam: Int) {
-    for lane in lanes {
-      for i in 0..<seam {
-        let t = Float(0.5 - 0.5*cos(.pi*Double(i)/Double(seam)))
-        lane.loop[i] = lane.loop[count+i]*(1-t)+lane.loop[i]*t
-      }
-      lane.loop.removeLast(seam)
-    }
+  func cacheLoopFrame(_ cut: TimeStretch.Splice) throws {
+    for lane in lanes { lane.loop.append(try lane.read(cut)) }
+  }
+
+  func finishLoop() {
+    for lane in lanes { LoopEdge.close(&lane.loop) }
   }
 
   func mix(_ original: Stereo, frame: Int, cut: TimeStretch.Splice, loopPosition: Double?) throws -> Stereo {

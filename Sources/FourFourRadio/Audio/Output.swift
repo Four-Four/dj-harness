@@ -101,6 +101,9 @@ final class Output {
     var events: [String] = []
     var chat: [MixChat.Cue] = []
     var score: DeckPassage?
+    var references = [PlaybackReference]()
+    var pair: RecentMix.PairStart?
+    var capture: DeckCapture?
   }
   private var buffers: [Scheduled] = []
   private var lastPresentation = ContinuousClock.now
@@ -116,6 +119,7 @@ final class Output {
   private weak var placementDestination: MixDeck?
   private var placementStatus = MixPointStatus.idle
   private var auditions: [String: TransitionTake] = [:]
+  private var armedPair: PlaybackReference?
 
   // The listener can keep the queue intact while the DJ revises a future mix.
   func useAuditions(_ takes: [TransitionTake], origin: UUID?) {
@@ -177,6 +181,7 @@ final class Output {
   }
 
   private func clearMixPoints() {
+    armedPair = nil
     placementLimit = nil
     placementTask?.cancel()
     placementTask = nil
@@ -207,6 +212,7 @@ final class Output {
         placementID = UUID()
         placementSource = out
         placementDestination = inc
+        armedPair = take.reference
         bus.scheduledPoints = take.mix
         placementStatus = take.mix.status
         return
@@ -278,9 +284,35 @@ final class Output {
                prepared: MixDeck? = nil, protectMix: Bool = false,
                intents: [String: MixIntent] = [:], origin: UUID? = nil,
                auditions: [TransitionTake] = [], passages: [PassagePlayer] = [],
-               passageOrigin: PassageOrigin? = nil, clearDirections: Bool = false) {
+               passageOrigin: PassageOrigin? = nil, clearDirections: Bool = false,
+               openFromPause: Bool = false, openingDone: (@MainActor @Sendable () -> Void)? = nil) {
     worker.async {
-      if clearDirections || mixNowFrom != nil {
+      // Publish the new deck identity before the model can arm a successor.
+      defer { if let openingDone { DispatchQueue.main.async { openingDone() } } }
+      if openingDone != nil && !openFromPause {
+        guard self.bus.current == nil, self.loading == nil, !self.wantPlay,
+              self.lastSeek == passageOrigin?.seek else { return }
+      }
+      if openFromPause {
+        // Compare with the presented play. The producer may already have
+        // rendered a different lead into the paused output buffers.
+        let presented = self.buffers.first?.head.playID ?? self.bus.current?.playID
+        guard !self.wantPlay, start, replace, let origin, origin == presented,
+              passageOrigin?.seek == self.lastSeek, passageOrigin?.generation == self.passageGeneration,
+              let prepared, prepared.song.id == songs.first?.id else {
+          self.problem = "Playback changed while the new set was being prepared. The decks were left alone."
+          self.publish()
+          return
+        }
+        guard self.startPrepared(prepared) else { self.publish(); return }
+        self.ticket = UUID()
+        self.loading = nil
+        self.clearMixPoints()
+        self.auditions.removeAll()
+      }
+      let protectedBlend = protectMix && (self.bus.plan != nil || self.rack.playing != nil)
+      let switchFrom = openFromPause || protectedBlend ? nil : mixNowFrom
+      if clearDirections || openFromPause || switchFrom != nil {
         if clearDirections { self.passageGeneration = UUID() }
         self.rack.clear(clearDirections ? "station reset" : "immediate change")
         self.interruptPassage("listener request",requeue:false)
@@ -293,7 +325,7 @@ final class Output {
         self.clearMixPoints()
         self.auditions.removeAll()
       }
-      let samePerformance = self.bus.current?.playID == origin
+      let samePerformance = openFromPause || self.bus.current?.playID == origin
       // The producer may be ahead of the UI. Never redirect an in-flight blend or
       // apply a delayed reply to a different performance of the same track.
       if self.mixPointsEnabled, !intents.isEmpty, self.bus.current?.playID == origin {
@@ -325,10 +357,9 @@ final class Output {
       let first = songs.first?.id
       // Rendering may already have started the incoming deck even when the
       // audible playhead still shows a solo. A director cannot shorten it.
-      let mixNowFrom = protectMix && self.bus.plan != nil ? nil : mixNowFrom
       let fromPause =
-        !self.wantPlay && start && mixNowFrom != nil
-        && (self.buffers.first?.head.song?.id ?? self.bus.current?.song.id) == mixNowFrom
+        !self.wantPlay && start && switchFrom != nil
+        && (self.buffers.first?.head.song?.id ?? self.bus.current?.song.id) == switchFrom
       if replace {
         self.skip = false
         self.immediateTarget = nil
@@ -363,8 +394,8 @@ final class Output {
       if fromPause {
         self.immediateTarget = first
         self.startOnReady = first
-      } else if let mixNowFrom, self.bus.current?.song.id == mixNowFrom, let first,
-        first != mixNowFrom
+      } else if let switchFrom, self.bus.current?.song.id == switchFrom, let first,
+        first != switchFrom
       {
         if self.bus.plan == nil || self.bus.queued?.song.id != first {
           self.immediateTarget = first
@@ -401,7 +432,10 @@ final class Output {
         if self.reserved { self.clearMixPoints() }
       }
       if !auditions.isEmpty { self.refreshMixPoints() }
-      if fromPause, let deck = self.bus.queued, deck.song.id == first {
+      if openFromPause {
+        // Reject late edits for the old programme after the new scores arm.
+        self.passageGeneration = UUID()
+      } else if fromPause, let deck = self.bus.queued, deck.song.id == first {
         self.startPrepared(deck)
       } else if start && !fromPause {
         self.requestPlayback()
@@ -460,6 +494,7 @@ final class Output {
           self.loading = nil
         }
         self.discardGraph()
+        self.recentMix?.interrupt()
         self.buffers.removeAll(keepingCapacity: true)
         self.skip = false
         self.immediateTarget = nil
@@ -591,7 +626,7 @@ final class Output {
           } catch { reply("Rejected · " + error.localizedDescription) }
           return
         case .status:
-          var value: Object = ["recent":Array(self.rack.recent.suffix(8)),
+          var value: Object = ["is_playing":self.wantPlay,"recent":Array(self.rack.recent.suffix(8)),
             "scheduled":self.rack.waiting.values.map { $0.score.metadata },
             "order":self.order().map(\.id),"presented_seconds":head.position]
           value["next_start"] = self.nextStart()
@@ -755,7 +790,8 @@ final class Output {
     guard let pcm = AVAudioPCMBuffer(pcmFormat:format,frameCapacity:4096) else {
       throw PlayerIssue("Cannot allocate passage audio.")
     }
-    do { try run.render(pcm) }
+    let capture = !mixPointsEnabled || recentMix == nil ? nil : run.makeCapture(capacity:Int(pcm.frameCapacity),lanes:active)
+    do { try run.render(pcm,capture:capture) }
     catch {
       // An unavailable secondary file cannot stop a healthy lead.
       interruptPassage("source read failed",requeue:true)
@@ -792,7 +828,8 @@ final class Output {
       return lo <= frame && frame < run.frame
     }
     buffers.append(Scheduled(pcm:pcm,head:head,deck:leader,mixedDeck:nil,
-                             events:events,chat:chat,score:run.score))
+                             events:events,chat:chat,score:run.score,
+                             references:run.references.filter { lo < $0.end && $0.end <= run.frame },capture:capture))
     if bus.current !== run.lead { bus.current = run.lead }
     if run.release?.upperBound == run.frame {
       interruptPassage("returned to lead",requeue:true)
@@ -858,21 +895,24 @@ final class Output {
     failedTrack = nil
     DispatchQueue.main.async { self.onChange?(state) }
   }
-  private func startPrepared(_ deck: MixDeck) {
+  @discardableResult private func startPrepared(_ deck: MixDeck) -> Bool {
     // The outgoing track is paused. Only resume the node after the requested
     // file is ready. Discard old render-ahead buffers under their old ticket.
+    startOnReady = nil
+    immediateTarget = nil
     do {
       try bus.start(deck)
       discardGraph()
+      recentMix?.interrupt()
       buffers.removeAll(keepingCapacity: true)
       audible = bus.snapshot
       requestPlayback()
+      return true
     } catch {
       failedTrack = deck.song.id
       problem = error.localizedDescription
+      return false
     }
-    startOnReady = nil
-    immediateTarget = nil
   }
   private func prepareNext() {
     guard loading == nil, let first = pending.first, bus.queued == nil || first.id == startOnReady
@@ -1113,7 +1153,9 @@ final class Output {
         setCapture.present(played.head, frames: Int(played.pcm.frameLength), into: &batch)
         // Capture once at presentation. Render-ahead audio can be discarded
         // on seek or resubmitted when the output changes. Gain is downstream.
-        if mixPointsEnabled { recentMix?.append(played.pcm,head:played.head,score:played.score) }
+        if mixPointsEnabled {
+          recentMix?.append(played.pcm,head:played.head,score:played.score,references:played.references,pair:played.pair,capture:played.capture)
+        }
         recorder.append(played.pcm) { [performanceLog, head = played.head, count = Int(played.pcm.frameLength), name = played.score?.name] in
           performanceLog.append(head,frames:count,passage:name)
         }
@@ -1180,8 +1222,13 @@ final class Output {
         for lane in fx ?? [] { receipt += " · " + lane.summary }
         events.append(receipt)
       }
+      var pair: RecentMix.PairStart?
+      if let i = bus.scheduledStart, let ref = armedPair,
+         ref.pair?.from == deck.song.id, ref.pair?.to == head.incoming?.id {
+        pair = .init(reference:ref,frame:i)
+      }
       buffers.append(Scheduled(pcm: pcm, head: head, deck: deck, mixedDeck: incoming,
-                               events:events))
+                               events:events,pair:pair))
     }
     prepareNext()
   }

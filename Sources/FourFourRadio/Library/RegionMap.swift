@@ -16,7 +16,7 @@ enum RegionMap {
   static func rounded(_ t: Double) -> Double { (t*1000).rounded()/1000 }
 
   static func inspect(_ song: Song, args: Object,
-                      stems: (URL)->[String:URL] = { StemSeparationService.radioStems(for:$0) }) throws -> Object {
+                      stems: (URL)->[String:URL] = { RadioStems.available($0) }) throws -> Object {
     let file = try PCMReader(song.url)
     let duration = Double(file.length)/file.processingFormat.sampleRate
     let grid = BeatAnalysis.grid(for:song)

@@ -153,6 +153,104 @@ struct PassageTests {
     }
   }
 
+  // A paused arrangement has no clock. An opening must work on the first
+  // request, even when the old lead was halfway through a blend.
+  @Test(arguments: ["layers", "blend", "queue", "missing", "early"])
+  @MainActor func newProgrammeFromPause(_ mode: String) async throws {
+    let suite = "dj-start-" + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName:suite))
+    defaults.set(true, forKey:"folderMode")
+    defaults.set(true, forKey:"conservativeMixPoints")
+    let hardware = RouteFixture([RouteFixture.local])
+    let output = hardware.output()
+    defer {
+      output.setPlaying(false)
+      defaults.removePersistentDomain(forName:suite)
+      try? FileManager.default.removeItem(at:root)
+    }
+    var songs = try library()
+    let old = try tone("old",230)
+    let next = try tone("old-next",340)
+    songs[old.id] = old
+    songs[next.id] = next
+    if mode == "missing" { songs["a"] = Song(id:"a",title:"Missing",url:root.appendingPathComponent("missing.wav")) }
+    let previous = try DeckPassage.resolve("old-mix",.init(parts:[
+      Part(deck:1,id:old.id,start:0,end:32,cue_seconds:0,lead_beat:0),
+      Part(deck:2,id:next.id,start:0,end:32,cue_seconds:0,loop_beats:4)
+    ]),songs:songs)
+    let rows = try #require(JSONSerialization.jsonObject(with:JSONEncoder().encode(parts)) as? [Object])
+    var director = Director(provider:.openAI,model:"gpt-6.3-astra",key:"fixture",web:false)
+    var calls = 0
+    director.transport = { request in
+      calls += 1
+      let body = try #require(JSONSerialization.jsonObject(with:request.httpBody!) as? Object)
+      let input = try #require(body["input"] as? [Object])
+      let context = try AstraPayload.station(input)
+      #expect(context["is_playing"] as? Bool == false)
+      let name: String
+      var args: Object
+      if calls == 1 {
+        name = "list_tracks"; args = [:]
+      } else if calls == 2 && mode == "early" {
+        name = "start_opening"; args = ["id":"a"]
+      } else if calls == 2 && mode == "layers" {
+        name = "compose_passage"; args = ["parts":rows]
+      } else {
+        guard calls <= 3 else { throw PlayerIssue("Unexpected retry") }
+        name = "choose_tracks"
+        args = ["ids":["a","b","c"],"queue_action":"replace","reason":"Ready"]
+        if mode == "early" {
+          let raw = try #require(input.compactMap { $0["output"] as? String }.last)
+          let start = try #require(JSONSerialization.jsonObject(with:Data(raw.utf8)) as? Object)
+          #expect(start["started"] as? String == "a")
+          args["ids"] = ["b","c"]
+        }
+        if mode == "queue" { args["timing"] = "queued" }
+        if mode == "blend" || mode == "missing" { args["timing"] = "now" }
+        if mode == "layers" {
+          let raw = try #require(input.compactMap { $0["output"] as? String }.last)
+          let result = try #require(JSONSerialization.jsonObject(with:Data(raw.utf8)) as? Object)
+          args["use_passages"] = [try #require(result["passage"] as? String)]
+        }
+      }
+      let call:Object = ["type":"function_call","name":name,"arguments":try Director.json(args),"call_id":"test-\(calls)"]
+      let data = try JSONSerialization.data(withJSONObject:["output":[call]])
+      return (data,HTTPURLResponse(url:request.url!,statusCode:200,httpVersion:nil,headerFields:nil)!)
+    }
+    let station = Station(defaults:defaults,output:output,directorFactory:{ director })
+    station.catalog = Catalog(Array(songs.values))
+    if mode == "blend" {
+      output.enqueue([old,next],replace:true,start:true)
+      try await waitFor { station.audio.head.incoming?.id == next.id }
+      output.next()
+    } else {
+      output.enqueue([old],replace:true,start:true,passages:[try PassagePlayer(previous)])
+    }
+    try await waitFor { station.audio.playing && !station.audio.head.mix.isEmpty && !hardware.blocks.isEmpty }
+    station.toggle()
+    try await waitFor { !station.audio.playing }
+    let before = station.audio.head
+    let submitted = hardware.blocks.count
+    station.send(mode == "queue" ? "Queue these for later" : "Start the new set")
+    try await waitFor { !station.working }
+    if mode == "queue" || mode == "missing" {
+      if mode == "queue" { try await waitFor { station.audio.upcoming.first?.id == "a" } }
+      else { #expect(station.issue != nil) }
+      #expect(!station.audio.playing && station.audio.head.playID == before.playID)
+      #expect(station.audio.head.position == before.position && hardware.blocks.count == submitted)
+      return
+    }
+    try #require(station.issue == nil)
+    try await waitFor { station.audio.playing || station.audio.upcoming.contains { $0.id == "a" } }
+    try #require(station.audio.playing)
+    try await waitFor { station.audio.head.song?.id == "a" && hardware.blocks.count > submitted }
+    if mode == "early" { try await waitFor { station.audio.upcoming.count == 2 } }
+    try await waitFor { station.work.history.contains { $0.firstOutputSeconds != nil && $0.planSeconds != nil } }
+    #expect(station.audio.upcoming.map(\.id) == ["b","c"])
+    #expect(station.audio.head.playID != before.playID)
+    if mode == "layers" { try await waitFor { station.audio.head.decks?.count == 4 } }
+  }
+
   @Test @MainActor func producerPlaysExactlyTheRehearsalAndReportsPresentedLeads() async throws {
     defer { try? FileManager.default.removeItem(at:root) }
     let songs = try library()

@@ -67,6 +67,17 @@ struct Repertoire {
     var bpm: Double?
     var files: [String:RadioAnalysisCache.FileVersion]
     var credits: [String:String]
+    var grooveBeats: Double?
+    var grooveBand: GrooveBand?
+    var grooveDetected: Int?
+
+    // Older groove entries stored the cut and BPM, without an explicit span.
+    var storedGroove: GrooveMeasurement? {
+      guard let groove, !groove.isEmpty, groove.count <= 64 else { return nil }
+      let legacy = cuts.first.flatMap { cut in bpm.map { cut.seconds*$0/60 } }
+      guard let span = grooveBeats ?? legacy, span.isFinite, span > 0 else { return nil }
+      return GrooveMeasurement(span:span,band:grooveBand ?? .full,hits:groove,detected:grooveDetected ?? groove.count)
+    }
     var summary: Object {
       var row: Object = ["item":id.uuidString,"name":name,"tracks":credits,"keys":cuts.map(\.key),
                          "type":draft != nil ? "passage" : pair != nil ? "pair" : groove != nil ? "groove" : "sample"]
@@ -75,6 +86,12 @@ struct Repertoire {
       if !adapt.isEmpty { row["adapt"] = adapt }
       row["bpm"] = bpm
       row["beats"] = draft?.length ?? pair?.beats
+      if let rhythm = storedGroove {
+        row["beats"] = rhythm.span
+        row["band"] = rhythm.band.rawValue
+        row["hit_count"] = rhythm.hits.count
+        row["groove_only"] = cuts.isEmpty
+      }
       return row
     }
   }
@@ -182,6 +199,13 @@ extension PassageStudio {
       guard (1...64).contains(name.count), ["passage","audition_id","key"].filter({args[$0] != nil}).count == 1 else {
         throw PlayerIssue("Give a name and one passage, audition_id or sample key.")
       }
+      let timingOnly = args["groove_only"] as? Bool ?? false
+      let band = GrooveBand(rawValue:args["band"] as? String ?? "full")
+      guard args["groove_only"] == nil || args["groove_only"] is Bool,
+            let band, args["band"] == nil || args["band"] is String,
+            !timingOnly && args["band"] == nil || args["key"] is String else {
+        throw PlayerIssue("Use groove_only or band with a pad key. Choose full, low or high.")
+      }
       let score = drafts[text("passage")] ?? bank.recent.playedScore(text("passage"))
       let pair = takes[text("audition_id")].map(SavedHandover.init)
       var samples = [String:RadioSample]()
@@ -200,6 +224,26 @@ extension PassageStudio {
       for sample in samples.values { ids.formUnion(sample.cut.trackIDs) }
       let tempo = (args["bpm"] as? NSNumber)?.doubleValue
       let entry = try await Self.prepare {
+        var rhythm: GrooveMeasurement?
+        if let sample = samples[text("key")], timingOnly || tempo != nil || args["band"] != nil {
+          rhythm = try sample.measureGroove(bpm:tempo,band:band)
+          guard rhythm?.hits.isEmpty == false else {
+            throw PlayerIssue("No attacks to save. Try another band or cut.")
+          }
+        }
+        if timingOnly {
+          guard let rhythm, let sample = samples[text("key")] else {
+            throw PlayerIssue("Use a sample key to save a groove.")
+          }
+          // Save beat times and velocities only. The recipe is usable
+          // after a temporary master recording or source pad expires.
+          let entry = Repertoire.Entry(name:name,notes:text("notes"),feedback:text("feedback"),adapt:text("adapt"),
+            cuts:[],groove:rhythm.hits,bpm:rhythm.span*60/sample.cut.seconds,files:[:],credits:[:],
+            grooveBeats:rhythm.span,grooveBand:rhythm.band,grooveDetected:rhythm.detected)
+          try Task.checkCancellation()
+          try repo.store(entry)
+          return entry
+        }
         var versions = [String:RadioAnalysisCache.FileVersion](), credits = [String:String]()
         for id in ids {
           guard let song = active[id] ?? library.byID[id], let version = RadioAnalysisCache.FileVersion(song.url) else {
@@ -208,11 +252,9 @@ extension PassageStudio {
           versions[id] = version
           credits[id] = song.artist+" "+song.title
         }
-        var groove: [SamplePattern.Hit]?
-        if let tempo, let key = args["key"] as? String { groove = try samples[key]?.groove(bpm:tempo) }
         let entry = Repertoire.Entry(name:name,notes:text("notes"),feedback:text("feedback"),adapt:text("adapt"),
-          draft:score?.draft,pair:pair,cuts:samples.values.map(\.cut),groove:groove,bpm:tempo ?? score?.bpm,
-          files:versions,credits:credits)
+          draft:score?.draft,pair:pair,cuts:samples.values.map(\.cut),groove:rhythm?.hits,bpm:tempo ?? score?.bpm,
+          files:versions,credits:credits,grooveBeats:rhythm?.span,grooveBand:rhythm?.band,grooveDetected:rhythm?.detected)
         try repo.store(entry,new:samples)
         return entry
       }

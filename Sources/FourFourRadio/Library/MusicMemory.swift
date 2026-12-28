@@ -31,7 +31,7 @@ struct MusicNote: Codable, Identifiable, Sendable {
   var isListeningPriority: Bool {
     tags.contains { tag in
       let value = tag.lowercased()
-      return value == "preserve" || value == "listening"
+      return value == "preserve" || value == "listening" || value == "recording-review"
     }
   }
 }
@@ -121,17 +121,31 @@ final class MusicMemory {
 
   // A handover is an observation, never a recommendation. Keep the two
   // directions independent and retain one summary per pair.
-  func recordMix(from: String, to: String, style: String, finish: Double) throws {
+  func recordMix(from: String, to: String, style: String, finish: Double, checks: String? = nil) throws {
     guard from != to, finish.isFinite, finish > 0 else { return }
     try rows("""
       CREATE TABLE IF NOT EXISTS played_mixes_v1 (
         src TEXT, dst TEXT, plays INTEGER, style TEXT, finish REAL, updated REAL, PRIMARY KEY(src,dst))
       """)
+    let stamp = String(Date().timeIntervalSince1970)
     try rows("""
       INSERT INTO played_mixes_v1 VALUES(?,?,1,?,?,?)
       ON CONFLICT(src,dst) DO UPDATE SET plays=plays+1, style=excluded.style,
         finish=excluded.finish, updated=excluded.updated
-      """, [from,to,style,String(finish),String(Date().timeIntervalSince1970)])
+      """, [from,to,style,String(finish),stamp])
+    if let checks {
+      try rows("CREATE TABLE IF NOT EXISTS played_checks_v1(src TEXT,dst TEXT,stamp REAL,summary TEXT,PRIMARY KEY(src,dst))")
+      try rows("INSERT OR REPLACE INTO played_checks_v1 VALUES(?,?,?,?)",[from,to,stamp,checks])
+    }
+  }
+
+  func playedChecks(_ from: String, _ to: String) throws -> Object? {
+    guard try !rows("SELECT 1 FROM sqlite_master WHERE name='played_checks_v1'").isEmpty,
+          let encoded = try rows("""
+          SELECT c.summary FROM played_checks_v1 c JOIN played_mixes_v1 m ON m.src=c.src AND m.dst=c.dst
+          WHERE c.src=? AND c.dst=? AND c.stamp=m.updated
+          """,[from,to]).first else { return nil }
+    return try JSONSerialization.jsonObject(with:Data(encoded.utf8)) as? Object
   }
 
   func pastMixes(from: String, to: String? = nil) throws -> [Object] {
@@ -144,6 +158,7 @@ final class MusicMemory {
     return try matches.compactMap { raw -> Object? in
       guard var row = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? Object,
             let target = row["to"] as? String else { return nil }
+      row["presented_measurement"] = try playedChecks(from,target)
       // Include the warning before the DJ chooses the record, even when the
       // original recommendation is still one of the highest ranked matches.
       if let review = try rows("""

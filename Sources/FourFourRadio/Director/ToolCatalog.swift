@@ -60,7 +60,7 @@ extension Director {
       "ids": ["type": "array", "items": prop("string"), "maxItems": maximum] as Object, "reason": prop("string"),
       "set_plan": ["type": "string", "description": "Your plan for future selections. The listener can read it. An empty string clears it."],
       "queue_action": ["type": "string", "enum": ["append", "replace"],
-                       "description": "Append after the existing queue or replace upcoming tracks in the order supplied. An active mix always finishes."] as Object,
+                       "description": "Append after the existing queue or replace upcoming tracks in the order supplied. A playing blend finishes. A paused blend can be replaced immediately."] as Object,
       "notebook": prop("string"), "timing": ["type": "string", "enum": ["queued", "now"]],
       "mix_intents": MixIntent.schema,
       "handovers": [
@@ -112,7 +112,7 @@ extension Director {
         ["ids": ["type": "array", "items": prop("string"), "minItems": 1, "maxItems": 4]], ["ids"]),
       tool(
         "choose_tracks",
-        dj != nil ? "Program up to \(maximum) eligible IDs in order. Use timing now only to start or change tracks immediately on request. Use reason for listener chat. Use reply to keep the queue." :
+        dj != nil ? "Program up to \(maximum) eligible IDs in order. From pause, start a requested set with timing now (default for replacement). Use queued to leave it paused. During playback use now only for an immediate change. Use reason for listener chat. Use reply to keep the queue." :
         "Choose eligible library or offered queue IDs in play order. Use timing now for an immediate listener request, otherwise queued. An empty list means no match. Give a short reason. Automatic uses the Mac’s mixer. Fade and cut avoid overlap.",
         choice, dj == nil ? ["ids", "reason", "notebook", "introductions"] : ["ids"]),
     ]
@@ -133,7 +133,7 @@ extension Director {
           ["key", "text", "source"]))
     }
     if dj != nil { t.append(regionTool) }
-    if dj != nil && mixPoints { t += [findPassagesTool,comparisonTool] }
+    if dj != nil && mixPoints { t += [findPassagesTool,comparisonTool(audio:canSendClips && playbackAudio)] }
     if let dj { t += djTools(filters: filters, memory: hasMemory, schedule: dj.canSchedule || metered,
                              listener: listener || metered, auditions: auditions, metered: metered, passages: mixPoints) }
     if listener, dj?.playedSet != nil { t += notebookTools }
@@ -141,9 +141,13 @@ extension Director {
       t += passageTools(audio: canSendClips && auditions && playbackAudio, live: dj.deckControl != nil, stems: dj.stems != nil)
       if dj.stems != nil {
         t.append(tool("request_stems",
-          "Prepare vocals, drums, bass and instruments locally for known id or ids. Reuse cached parts. check_only reads status without starting work.",
-          ["id":prop("string"),"ids":["type":"array","items":prop("string")] as Object,"check_only":prop("boolean")],[]))
+          "Prepare one version locally for id or ids. Reuse its cache. Optional start_seconds and seconds select a window. sam_audio requires both and a target description. Repeat with check_only to query.",
+          ["id":prop("string"),"ids":["type":"array","items":prop("string")] as Object,
+           "model":["type":"string","enum":["default","original"] + StemSet.Model.allCases.map(\.rawValue)] as Object,
+           "target":prop("string"),"start_seconds":prop("number"),"seconds":prop("number"),
+           "check_only":prop("boolean")],[]))
       }
+      t.append(stemComparisonTool(audio:canSendClips && auditions && playbackAudio))
     }
     if canSendClips && auditions && playbackAudio {
       t.append(auditionTool(mixPoints: mixPoints))
@@ -153,7 +157,19 @@ extension Director {
           ["target_bpm": ["type":"number","minimum":40,"maximum":300] as Object,"query":prop("string")],["target_bpm"]))
       }
     }
+    if metered {
+      t.append(tool("read_result","Retrieve original JSON by local_result number this turn. identical_to_local_result means the tool ran again and returned exactly the same data.",
+                    ["result":prop("integer")],["result"]))
+    }
+    if listener, let dj, !dj.playing, dj.startOpening != nil {
+      t.append(tool("start_opening","Start one eligible record immediately for a requested new set. Replaces a paused set. Continue planning in this turn. Never for a question, a preview or a request to prepare for later.",
+                    ["id":prop("string")],["id"]))
+    }
     if playbackAudio && canSendClips { t.append(listenTool) }
+    if dj?.recordingReview != nil {
+      t = t.filter { RecordingReview.tools.contains($0["name"] as? String ?? "") }
+      t.append(tool("reply","Return the report to the listener.",["message":prop("string")],["message"]))
+    }
     if let allowed { t = t.filter { allowed.contains($0["name"] as? String ?? "") } }
     if let exploration {
       t += [regionTool,findPassagesTool]
@@ -170,7 +186,7 @@ extension Director {
         ]
       ]
     }
-    if includeWeb { t.append(webSearchTool) }
+    if includeWeb && dj?.recordingReview == nil { t.append(webSearchTool) }
     return t
   }
   var webSearchTool: Object {

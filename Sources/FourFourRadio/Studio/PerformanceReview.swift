@@ -4,24 +4,43 @@ struct PerformanceMoment: Codable {
   let time: Double
   let ids: [String]
   let passage: String?
+  var lead: String?
   let beat: Double?
   let controls: [String]
+  var vocalRoutes, strongParts: Int?
 
-  init(_ time: Double, _ ids: [String], _ view: DeckMonitor?, _ passage: String?) {
+  init(_ time: Double, _ ids: [String], _ view: DeckMonitor?, _ passage: String?, lead: String? = nil) {
+    self.lead = lead
     self.time = RegionMap.rounded(time)
     self.ids = ids
     self.passage = passage
     beat = view.map { RegionMap.rounded($0.beat) }
+    if let parts = view?.allParts {
+      let open = parts.filter { $0.active && ($0.gain ?? 1) >= 0.4 }
+      strongParts = open.filter { $0.peak >= 0.12 }.count
+      vocalRoutes = open.filter { $0.stem == "vocals" || ($0.stemLevels?.gains.z ?? 0) >= 0.5 }.count
+    }
     controls = view?.allParts.filter(\.active).map { c in
       func pct(_ x: Float) -> String { String(Int((x*100).rounded())) }
       var fields = ["D\(c.id)", c.title, "gain \(pct(c.gain ?? 1))",
                     "EQ \(pct(c.bands.x))/\(pct(c.bands.y))/\(pct(c.bands.z))"]
       if let stem = c.stem { fields.append(stem) }
       if let lanes = c.stemLevels { fields.append(lanes.label) }
-      if let pad = c.sample { fields.append("pad \(pad.key) pitch \(pad.pitch)") }
+      if abs(c.rate-1) >= 0.001 { fields.append(String(format:"tempo %+.2f%%",(c.rate-1)*100)) }
+      if let pad = c.sample {
+        fields.append("pad \(pad.key)")
+        if pad.playing {
+          fields.append("pitch \(pad.pitch)")
+          if let mode = pad.pitchMode { fields.append(mode) }
+          if let slice = pad.sliceLabel { fields.append(slice) }
+          if let groove = pad.grooveLabel { fields.append(groove) }
+          if let shifts = pad.laneShifts { fields.append("pattern settings [\(shifts)]") }
+        } else { fields.append("idle") }
+      }
       if c.filter != 0 { fields.append("filter \(pct(c.filter))") }
       if c.echo+c.reverb > 0 { fields.append("echo \(pct(c.echo)) room \(pct(c.reverb))") }
       if let dub = c.dub { fields.append("feedback \(pct(dub.x)) tone \(pct(dub.y))") }
+      if let key = c.answering { fields.append("answer D\(key)") }
       if let key = c.trigger { fields.append(String(format:"key %d duck %.1f dB",key,c.reduction)) }
       return fields.joined(separator:" ")
     } ?? []
@@ -40,6 +59,13 @@ final class PerformanceLog: @unchecked Sendable {
     var points = [PerformanceMoment]()
     var protected = [Range<Int>]()
     var seconds: Double { Double(frames)/MixDeck.hz }
+    var trackChanges: [PerformanceMoment] {
+      var previous: PerformanceMoment?
+      return points.filter { point in
+        defer { previous = point }
+        return previous?.ids != point.ids || previous?.passage != point.passage || previous?.lead != point.lead
+      }
+    }
   }
   // A set can contain thousands of snapshots. Read those only for a
   // timeline or excerpt. Older sets acquire a summary on their first listing.
@@ -48,6 +74,8 @@ final class PerformanceLog: @unchecked Sendable {
     let date: Date
     let seconds: Double
     let tracks: Int
+    var file: String?
+    var recordingVersion: RadioAnalysisCache.FileVersion?
     let version: RadioAnalysisCache.FileVersion
 
     static func load(_ url: URL, show: Show? = nil) -> Self? {
@@ -55,14 +83,15 @@ final class PerformanceLog: @unchecked Sendable {
             let id = UUID(uuidString:url.deletingPathExtension().lastPathComponent) else { return nil }
       let index = url.appendingPathExtension("summary")
       if let saved = RadioAnalysisCache.read(Self.self,from:index,maxBytes:4096),
-         saved.id == id, saved.version.matchesAtSamePath(version), saved.seconds.isFinite {
+         saved.id == id, saved.version.matchesAtSamePath(version), saved.seconds.isFinite, saved.file != nil {
         return saved
       }
       guard let full = show ?? RadioAnalysisCache.read(Show.self,from:url,maxBytes:64_000_000),
             full.id == id else { return nil }
       var tracks = Set<String>()
       for point in full.points { tracks.formUnion(point.ids) }
-      let row = Self(id:id,date:full.date,seconds:full.seconds,tracks:tracks.count,version:version)
+      let row = Self(id:id,date:full.date,seconds:full.seconds,tracks:tracks.count,
+                     file:full.file,recordingVersion:full.version,version:version)
       RadioAnalysisCache.write(row,to:index)
       return row
     }
@@ -94,8 +123,8 @@ final class PerformanceLog: @unchecked Sendable {
       let (ids,reserved) = head.presentedSources(frames:frames)
       // Record track changes immediately, and sample controls twice per second.
       let last = show?.points.last
-      if last?.ids != ids || last?.passage != passage || t-(last?.time ?? 0) >= 0.48 {
-        show?.points.append(PerformanceMoment(t,ids,head.decks,passage))
+      if last?.ids != ids || last?.lead != head.song?.id || last?.passage != passage || t-(last?.time ?? 0) >= 0.48 {
+        show?.points.append(PerformanceMoment(t,ids,head.decks,passage,lead:head.song?.id))
       }
       if reserved {
         if let end = show?.protected.last?.upperBound, end == first,
@@ -128,6 +157,55 @@ final class PerformanceLog: @unchecked Sendable {
     if wait { save() } else { DispatchQueue.global(qos:.utility).async(execute:save) }
   }
 
+  struct Entry: Identifiable, Sendable {
+    let id: UUID
+    let date: Date
+    let seconds: Double
+    let tracks: Int
+    let title: String
+    let available: Bool
+  }
+
+  static func entries(_ library: URL, root: URL = recordings) -> [Entry] {
+    let files = (try? FileManager.default.contentsOfDirectory(at:folder(library),includingPropertiesForKeys:nil)) ?? []
+    var result = [Entry]()
+    for file in files where file.pathExtension == "plist" {
+      if Task.isCancelled { break }
+      guard let row = Summary.load(file), let name = row.file else { continue }
+      let path = locate(Show(file:name,version:row.recordingVersion),root:root)
+      result.append(Entry(id:row.id,date:row.date,seconds:row.seconds,tracks:row.tracks,
+                          title:path?.deletingPathExtension().lastPathComponent ?? name,available:path != nil))
+    }
+    return result.sorted { $0.date > $1.date }
+  }
+
+  // One active recording per model turn. A request for another timestamp
+  // should not decode thousands of automation snapshots a second time.
+  final class IndexCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last: (URL,RadioAnalysisCache.FileVersion,Show)?
+    fileprivate func find(_ url: URL, version: RadioAnalysisCache.FileVersion) -> Show? {
+      lock.withLock {
+        guard let last, last.0 == url, last.1 == version else { return nil }
+        return last.2
+      }
+    }
+    fileprivate func put(_ url: URL, version: RadioAnalysisCache.FileVersion, show: Show) {
+      lock.withLock { last = (url,version,show) }
+    }
+  }
+
+  static func load(_ id: UUID, library: URL, cache: IndexCache? = nil) -> Show? {
+    let url = folder(library).appendingPathComponent(id.uuidString + ".plist")
+    guard let version = RadioAnalysisCache.FileVersion(url,followLinks:false) else { return nil }
+    if let saved = cache?.find(url,version:version) { return saved }
+    guard let show = RadioAnalysisCache.read(Show.self,from:url,maxBytes:64_000_000), show.id == id,
+          show.frames > 0, show.points.allSatisfy({ (0...show.seconds).contains($0.time) }),
+          version == RadioAnalysisCache.FileVersion(url,followLinks:false) else { return nil }
+    cache?.put(url,version:version,show:show)
+    return show
+  }
+
   static func list(_ library: URL?, offset: Int) -> [Object] {
     guard let library, let files = try? FileManager.default.contentsOfDirectory(at:folder(library),
       includingPropertiesForKeys:[.contentModificationDateKey]) else { return [] }
@@ -148,32 +226,56 @@ final class PerformanceLog: @unchecked Sendable {
     }
   }
 
-  static func timeline(_ key: String, library: URL?, offset: Int) throws -> Object {
+  static func timeline(_ key: String, library: URL?, offset: Int, cache: IndexCache? = nil) throws -> Object {
     guard let library, let id = UUID(uuidString:key),
-          let show = RadioAnalysisCache.read(Show.self,from:folder(library).appendingPathComponent(id.uuidString+".plist"),maxBytes:64_000_000),
-          show.id == id else { throw PlayerIssue("Select a listed recording.") }
+          let show = load(id,library:library,cache:cache) else { throw PlayerIssue("Select a listed recording.") }
     var rows = [Object]()
-    var previous: PerformanceMoment?
-    for point in show.points where point.ids != previous?.ids || point.passage != previous?.passage {
+    for point in show.trackChanges {
       var row: Object = ["at_seconds":point.time,"tracks":point.ids]
       row["passage"] = point.passage
       row["beat"] = point.beat
+      row["lead"] = point.lead
       rows.append(row)
-      previous = point
     }
     let first = min(rows.count,max(0,offset))
     var page: Object = ["recording":key,"seconds":show.seconds,"changes":Array(rows.dropFirst(first).prefix(48))]
     if first+48 < rows.count { page["next_offset"] = first+48 }
+    if first < rows.count, let scan = RecordingScan.cached(show,library:library) {
+      let lo = first == 0 ? 0 : (rows[first]["at_seconds"] as? Double ?? 0)
+      let hi = first+48 < rows.count ? (rows[first+48]["at_seconds"] as? Double ?? show.seconds) : show.seconds
+      page["level_checks"] = scan.changes.filter { $0.time >= lo && $0.time < hi }.prefix(12).map(\.info)
+    }
     return page
   }
 
-  static func read(_ key: String, library: URL?, start: Double, seconds: Int, root: URL = recordings) throws -> PerformanceWindow {
+  // Renames change ctime. Search only the recording directory for a unique
+  // regular WAV with matching identity and modification time. Reject replacements.
+  static func locate(_ show: Show, root: URL = recordings) -> URL? {
+    guard let saved = show.version, show.file.hasSuffix(".wav"), !show.file.contains("/") else { return nil }
+    let original = root.appendingPathComponent(show.file)
+    if let now = RadioAnalysisCache.FileVersion(original,followLinks:false) {
+      return saved.matchesAtSamePath(now) ? original : nil
+    }
+    guard !FileManager.default.fileExists(atPath: original.path),
+          let files = try? FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:nil,
+                                                                  options:.skipsHiddenFiles) else { return nil }
+    var match: URL?
+    for url in files where url.pathExtension.lowercased() == "wav" {
+      guard let now = RadioAnalysisCache.FileVersion(url, followLinks:false),
+            now.device == saved.device, now.inode == saved.inode, now.size == saved.size,
+            now.modified == saved.modified, now.modifiedNanos == saved.modifiedNanos else { continue }
+      guard match == nil else { return nil }
+      match = url
+    }
+    return match
+  }
+
+  static func read(_ key: String, library: URL?, start: Double, seconds: Int, root: URL = recordings, cache: IndexCache? = nil) throws -> PerformanceWindow {
     guard let library, let id = UUID(uuidString:key), (1...12).contains(seconds), (0...86400).contains(start),
-          let show = RadioAnalysisCache.read(Show.self,from:folder(library).appendingPathComponent(id.uuidString+".plist"),maxBytes:64_000_000),
-          show.id == id, show.file.hasSuffix(".wav"), !show.file.contains("/"), show.seconds >= start+Double(seconds)
+          let show = load(id,library:library,cache:cache), show.file.hasSuffix(".wav"), !show.file.contains("/"), show.seconds >= start+Double(seconds)
     else { throw PlayerIssue("Select a listed recording and an interval within it.") }
-    let url = root.appendingPathComponent(show.file)
-    guard let now = RadioAnalysisCache.FileVersion(url,followLinks:false), show.version?.matchesAtSamePath(now) == true else {
+    guard let url = locate(show,root:root),
+          let now = RadioAnalysisCache.FileVersion(url,followLinks:false) else {
       throw PlayerIssue("Recording moved or changed.")
     }
     let lo = Int((start*MixDeck.hz).rounded()), hi = lo+48000*seconds
@@ -194,6 +296,7 @@ final class PerformanceLog: @unchecked Sendable {
     guard status != .error, buffer.frameLength == buffer.frameCapacity else { throw PlayerIssue("Incomplete recording excerpt.") }
     let first = show.points.lastIndex { $0.time <= start } ?? 0
     let points = Array(show.points.dropFirst(first).prefix { $0.time < start+Double(seconds) })
+    guard now == RadioAnalysisCache.FileVersion(url,followLinks:false) else { throw PlayerIssue("Recording changed during review.") }
     return PerformanceWindow(pcm:buffer,start:start,ids:Array(Set(points.flatMap(\.ids))).sorted(),moments:points)
   }
 }
@@ -259,14 +362,16 @@ private struct ReviewRequest: Decodable {
 
 extension PassageStudio {
   func performanceReview(_ args: Object, library: Catalog, allowance: Int, takes: [String:TransitionTake]) async throws -> (String,AudioComparison.Passage?) {
-    let recent = bank.recent
+    let recent = bank.recent, cache = recordingIndex
     let request = try ReviewRequest.parse(args)
     guard let seconds = request.seconds else {
       if let id = request.recording {
-        let timeline = try await Self.prepare { try PerformanceLog.timeline(id,library:library.memoryURL,offset:request.offset ?? 0) }
+        let timeline = try await Self.prepare { try PerformanceLog.timeline(id,library:library.memoryURL,offset:request.offset ?? 0,cache:cache) }
         return (try Director.json(timeline),nil)
       }
       var row = recent.reviewBounds
+      row["master_checks"] = recent.checks(limit:6)
+      row["rehearsal_checks"] = recent.verification.recent.map(\.info)
       row["recordings"] = await Task.detached(priority:.utility) {
         PerformanceLog.list(library.memoryURL,offset:request.offset ?? 0)
       }.value
@@ -285,7 +390,7 @@ extension PassageStudio {
       start = try recent.presentedStart(passage,beat:beat,seconds:seconds)
     }
     return try await Self.prepare {
-      let actual = try recording.map { try PerformanceLog.read($0,library:library.memoryURL,start:start ?? 0,seconds:seconds) }
+      let actual = try recording.map { try PerformanceLog.read($0,library:library.memoryURL,start:start ?? 0,seconds:seconds,cache:cache) }
           ?? recent.review(start:start,seconds:seconds)
       let reference: AVAudioPCMBuffer?
       if let passage {

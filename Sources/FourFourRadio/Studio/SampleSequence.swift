@@ -53,6 +53,7 @@ final class SampleSequence {
   }
   private let audio: RadioSample
   private let pattern: SamplePattern
+  private let attackFrames, releaseFrames: Float
   private let framesPerBeat: Double
   private let origin: Double
   private let span: Double
@@ -61,21 +62,60 @@ final class SampleSequence {
   private let versions: [[SIMD2<Float>]]
   private var cursor = -1
   private let masks: [UInt16]
+  private let laneShifts: String?
+  private let grooveLabel: String?
+  private let isMorph: Bool
 
   init(_ audio: RadioSample, pattern: SamplePattern, start: Int, end: Int, beat: Double) throws {
     try pattern.validate(length:end-start)
     self.audio = audio
+    // A few milliseconds keep a cropped vowel from clicking at a gate.
+    // Preserve the much shorter attack for drums, patches and full kits.
+    attackFrames = audio.cut.stem == "vocals" ? 144 : 24
+    releaseFrames = audio.cut.stem == "vocals" ? 384 : 96
     self.pattern = pattern
     let framesPerBeat = beat*MixDeck.hz
     self.framesPerBeat = framesPerBeat
     origin = Double(start)
     span = pattern.repeat_beats ?? Double(end-start)
+    // The outer pad can be at zero even when its inner vocal is shifted.
+    // Prepare the log summary once, never by decoding lanes during playback.
+    let shifts = audio.cut.loop?.concerns.prefix(3).compactMap { item -> String? in
+      guard let lane = item["lane"] as? String, let pitch = item["semitones"] as? Int,
+            let mode = item["mode"] as? String else { return nil }
+      return "\(lane) \(pitch) st \(mode)"
+    }
+    laneShifts = shifts?.joined(separator:", ").nonempty
+    let grooves = audio.cut.loop?.lanes.compactMap { lane in
+      lane.borrowed.map { "\(lane.name) · \($0.band.rawValue) rhythm from \($0.name)" }
+    }
+    let morph = audio.cut.loop?.morph
+    isMorph = morph != nil
+    grooveLabel = morph.map { "\($0.from) → \($0.to) · \($0.cycles) cycles" } ?? grooves?.joined(separator:", ").nonempty
+    let plan = try Self.timeline(frameCount:audio.frames.count,pattern:pattern,start:start,end:end,beat:beat)
+    let filters = plan.pitches.map { Kernel(rate:pow(2,Double($0)/12)) }
+    kernels = filters
+    versions = try plan.versions.map { spec in
+      let source = audio.frames
+      let kernel = plan.pitches.firstIndex(of:spec.pitch).map { filters[$0] }
+      return try spec.render(source) { position in
+        kernel?.read(source,position:position) ?? source[Int(position)]
+      }
+    }
+    masks = plan.masks
+    events = plan.events
+  }
+
+  /// Resolve gates and retriggers once, using the same timing for playback and score checks.
+  private static func timeline(frameCount: Int, pattern: SamplePattern, start: Int, end: Int, beat: Double)
+    throws -> (events:[Event], masks:[UInt16], pitches:[Int], versions:[SampleStretch]) {
+    let framesPerBeat = beat*MixDeck.hz, origin = Double(start)
     let last = Int((Double(end)*framesPerBeat).rounded())
+    let span = pattern.repeat_beats ?? Double(end-start)
     let steps = pattern.steps
-    let stretches = try pattern.stretches(sourceFrames:audio.frames.count,beat:beat)
+    let stretches = try pattern.stretches(sourceFrames:frameCount,beat:beat)
     let pitches = Set(steps.map(pattern.pitch)).subtracting([0]).sorted()
-    kernels = pitches.map { Kernel(rate:pow(2,Double($0)/12)) }
-    var sounds = [[SIMD2<Float>]](), indices = [SampleStretch:Int]()
+    var sounds = [SampleStretch](), indices = [SampleStretch:Int]()
     var triggers = [(time:Double,rate:Double,kernel:Int,version:Int,length:Int)]()
     for (h,stretch) in zip(steps,stretches) {
       let pitch = pattern.pitch(h), rate = pow(2,Double(pitch)/12)
@@ -84,18 +124,13 @@ final class SampleSequence {
         let index = indices[spec] ?? sounds.count
         if index == sounds.count {
           indices[spec] = index
-          let source = audio.frames
-          let kernel = k >= 0 ? kernels[k] : nil
-          sounds.append(try spec.render(source) { position in
-            kernel?.read(source,position:position) ?? source[Int(position)]
-          })
+          sounds.append(spec)
         }
         triggers.append((pattern.time(h),1,-1,index,spec.frames))
       } else {
-        triggers.append((pattern.time(h),rate,k,-1,Int(ceil(Double(audio.frames.count)/rate))))
+        triggers.append((pattern.time(h),rate,k,-1,Int(ceil(Double(frameCount)/rate))))
       }
     }
-    versions = sounds
     var result = [Event](), patterns = [UInt16]()
     let cycles = Int(ceil(Double(end-start)/span))
     for cycle in 0..<cycles {
@@ -115,12 +150,20 @@ final class SampleSequence {
       }
       patterns.append(dots)
     }
-    masks = patterns
-    events = result
+    return (result,patterns,pitches,sounds)
+  }
+
+  static func activeRanges(in clip: DeckPassage.Clip, beat: Double) -> [Range<Int>]? {
+    let part = clip.part
+    guard let pattern = part.sampler, let sample = clip.sample,
+          let plan = try? timeline(frameCount:sample.frames.count,pattern:pattern,start:part.start,end:part.end,beat:beat)
+    else { return nil }
+    return plan.events.compactMap { $0.gain > 0 ? $0.first..<$0.end : nil }
   }
 
   // During offline pattern preparation all lanes use the same frame origin.
   // A second lane in a choke group closes the first with its usual gate ramp.
+  var lastFrame: Int { events.last?.end ?? 0 }
   var attacks: [Int] { events.filter { $0.gain > 0 }.map(\.first) }
   func choke(at frames: [Int]) {
     var i = 0
@@ -131,11 +174,14 @@ final class SampleSequence {
     }
   }
 
-  func overlay(_ output: inout [SIMD2<Float>], gain: SIMD2<Float>) throws {
+  func overlay(_ output: inout [SIMD2<Float>], gain: SIMD2<Float>,
+               monitor: inout [SIMD2<Float>], include: Bool) throws {
     for hit in events where hit.gain > 0 {
       for frame in hit.first..<hit.end {
         if frame % 4096 == 0 { try Task.checkCancellation() }
-        output[frame] += gain*sample(frame)
+        let value = gain*sample(frame)
+        output[frame] += value
+        if include { monitor[frame] += value }
       }
     }
   }
@@ -152,7 +198,7 @@ final class SampleSequence {
     let position = min(Double(last),max(0,h.step < 0 ? Double(last)+offset : offset))
     let value = h.kernel < 0 ? source[Int(position)] : kernels[h.kernel].read(source,position:position)
     // Smooth the cut, gate and retrigger without smearing a percussion attack.
-    let level = min(1,Float(age)/24,Float(h.end-1-frame)/96)
+    let level = min(1,Float(age)/attackFrames,Float(h.end-1-frame)/releaseFrames)
     return value * (h.gain*level)
   }
 
@@ -162,6 +208,7 @@ final class SampleSequence {
     let event = cursor < 0 ? nil : events[cursor]
     let active = event.map { $0.end > start && $0.first < end } ?? false
     let step = event.map { pattern.steps[$0.number] }
+    let mode = event.map { $0.version < 0 ? "varispeed" : step?.preserve_formants == true && step.map(pattern.pitch) != 0 ? "solo voice" : "pitch lock" }
     let pos = max(0,Double(max(start,event?.first ?? start))/framesPerBeat-origin)
     let fraction = pos.truncatingRemainder(dividingBy:span)/span
     if let rhythm = audio.rhythm {
@@ -178,15 +225,18 @@ final class SampleSequence {
         let i = (lo+hi)/2
         if rhythm.attacks[i] <= position { lo = i+1 } else { hi = i }
       }
+      let slice = active ? rhythm.slice(at:position).map { reversed ? -$0 : $0 } : nil
       return .init(name:audio.cut.name,key:audio.cut.key,source:0,length:audio.cut.seconds,
                    pattern:rhythm.masks[bar],cell:cell%16,number:h == nil ? 0 : lo,total:rhythm.attacks.count,
                    repeatBeats:pattern.repeat_beats,playing:active,pitch:step.map(pattern.pitch) ?? 0,
-                   reverse:reversed,velocity:step?.velocity ?? 1,instrument:"Pattern")
+                   reverse:reversed,velocity:step?.velocity ?? 1,
+                   instrument:isMorph ? "Morph" : rhythm.slices.isEmpty ? (grooveLabel == nil ? "Pattern" : "Groove") : "Slices",
+                   laneShifts:laneShifts,pitchMode:mode,sliceLane:rhythm.sliceLane,slice:slice,grooveLabel:grooveLabel)
     }
     return .init(name:audio.cut.name,key:audio.cut.key,source:audio.cut.start_seconds,length:audio.cut.seconds,
                  pattern:masks[min(masks.count-1,Int(pos/span))],cell:min(15,Int(fraction*16)),number:(event?.number ?? -1)+1,
                  total:pattern.steps.count,repeatBeats:pattern.repeat_beats,playing:active,
                  pitch:step.map(pattern.pitch) ?? 0,reverse:step?.reverse ?? false,velocity:step?.velocity ?? 1,
-                 instrument:audio.cut.patch == nil ? nil : "Patch")
+                 instrument:audio.cut.patch == nil ? nil : "Patch",pitchMode:mode)
   }
 }

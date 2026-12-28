@@ -14,6 +14,17 @@ struct DeckMonitor: Sendable {
     let reverse: Bool
     let velocity: Float
     var instrument: String?
+    var laneShifts: String?
+    var pitchMode: String?
+    var sliceLane: String?
+    var slice: Int?
+    var grooveLabel: String?
+
+    var sliceLabel: String? {
+      guard let slice, let sliceLane else { return nil }
+      if slice == 0 { return "\(sliceLane) · rest" }
+      return "\(sliceLane) · slice \(abs(slice))" + (slice < 0 ? " reversed" : "")
+    }
   }
   struct Channel: Identifiable, Sendable {
     enum Role: Sendable { case lead, incoming, outgoing, layer }
@@ -44,8 +55,10 @@ struct DeckMonitor: Sendable {
     var shared = false
     var summedPeak: Float?
     var padIndex: Int?
+    var rate: Double = 1
     var otherPads: [Channel] = []
     var sample: Sample?
+    var answering: Int?
     var returnOnly: Bool { state == .finished && hasReturns && peak > 0.0001 }
     var active: Bool { state == .playing }
     var effectsLabel: String {
@@ -53,6 +66,7 @@ struct DeckMonitor: Sendable {
       var labels = [String]()
       if abs(filter) > 0.01 { labels.append(filter > 0 ? "HP" : "LP") }
       if echo > 0.01 { labels.append(shared ? "S" : "E") }
+      if let answering { labels.append("A\(answering)") }
       if trigger != nil { labels.append(reduction >= 0.5 ? "↓" + String(Int(reduction.rounded())) : "SC") }
       if reverb > 0.01 { labels.append("R") }
       return labels.joined(separator:" ")

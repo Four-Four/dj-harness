@@ -55,6 +55,8 @@ package final class RadioMixRecorder: @unchecked Sendable {
   // Only accessed on the file queue.
   private var destination: URL?
   private var file: ExtAudioFileRef?
+  private var resampler: AVAudioConverter?
+  private var converted: AVAudioPCMBuffer?
   private var started: (@Sendable () -> Void)?
   private var failure: (@Sendable (Error) -> Void)?
   package init() {}
@@ -86,12 +88,53 @@ package final class RadioMixRecorder: @unchecked Sendable {
       // No erase flag. An armed recording must not overwrite a file created later.
       try check(ExtAudioFileCreateWithURL(destination as CFURL, kAudioFileWAVEType, &pcm, nil, 0, &file))
       guard let file else { throw OutputFailure.recording(kAudio_ParamError) }
+      guard let format = AVAudioFormat(standardFormatWithSampleRate:44100,channels:2),
+            let converter = AVAudioConverter(from:block.format,to:format) else {
+        throw OutputFailure.recording(kAudio_ParamError)
+      }
       try check(ExtAudioFileSetProperty(file, kExtAudioFileProperty_ClientDataFormat,
-        UInt32(MemoryLayout<AudioStreamBasicDescription>.size), block.format.streamDescription))
+        UInt32(MemoryLayout<AudioStreamBasicDescription>.size), format.streamDescription))
+      resampler = converter
     }
-    if let file { try check(ExtAudioFileWrite(file, block.frameLength, block.audioBufferList)) }
+    try convert(block)
     started?()
     started = nil
+  }
+
+  // Resampling can overshoot even when every 48 kHz frame was in range.
+  // Keep float headroom through conversion and trim both channels by the
+  // same amount before quantization. Only the WAV writer sees this signal.
+  private func convert(_ input: AVAudioPCMBuffer?) throws {
+    guard let file, let resampler else { return }
+    if converted == nil {
+      converted = AVAudioPCMBuffer(pcmFormat:resampler.outputFormat,frameCapacity:8192)
+    }
+    guard let out = converted, let data = out.floatChannelData else { throw OutputFailure.recording(kAudio_ParamError) }
+    var supplied = false
+    while true {
+      var error: NSError?
+      out.frameLength = 0
+      let status = resampler.convert(to:out,error:&error) { _,state in
+        guard let input else { state.pointee = .endOfStream; return nil }
+        if supplied { state.pointee = .noDataNow; return nil }
+        supplied = true
+        state.pointee = .haveData
+        return input
+      }
+      if let error { throw error }
+      guard status != .error else { throw OutputFailure.recording(kAudio_ParamError) }
+      for i in 0..<Int(out.frameLength) {
+        let peak = max(abs(data[0][i]),abs(data[1][i]))
+        if peak > 0.97 {
+          let excess = peak - 0.97
+          let gain = (0.97 + 0.025*excess/(0.025+excess))/peak
+          data[0][i] *= gain
+          data[1][i] *= gain
+        }
+      }
+      if out.frameLength > 0 { try check(ExtAudioFileWrite(file,out.frameLength,out.audioBufferList)) }
+      if status != .haveData || out.frameLength == 0 { break }
+    }
   }
 
   package func append(_ block: AVAudioPCMBuffer, written: (() -> Void)? = nil) {
@@ -100,14 +143,18 @@ package final class RadioMixRecorder: @unchecked Sendable {
       written?()
     }) { [self] error in
       let notify = failure
-      _ = close()
+      _ = close(drain:false)
       notify?(error)
     }
   }
 
-  private func close() -> String? {
-    defer { destination = nil; file = nil; started = nil; failure = nil }
+  private func close(drain: Bool = true) -> String? {
+    defer { destination = nil; file = nil; resampler = nil; converted = nil; started = nil; failure = nil }
     guard let file else { return nil }
+    if drain {
+      do { try convert(nil) }
+      catch { ExtAudioFileDispose(file); return error.localizedDescription }
+    }
     let status = ExtAudioFileDispose(file)
     return status == noErr ? nil : OutputFailure.recording(status).localizedDescription
   }

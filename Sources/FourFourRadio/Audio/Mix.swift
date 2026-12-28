@@ -187,6 +187,9 @@ final class MixDeck {
     stretch.reset()
     beatLock = nil
   }
+  func confineLoop(from cue: Double, duration: Double) {
+    pages.confineLoop(from:cue,duration:duration)
+  }
   // All components of a record follow the splice chosen by the full mix.
   // Read after sample() on the same producer, before changing the rate.
   var lastSplice: TimeStretch.Splice {
@@ -237,11 +240,14 @@ struct Overlap: Sendable {
 
   // The automatic pair consumes its last incoming sample at t == 1.
   // Reserve enough source for that sample and the full recovery ramp.
+  var readyPosition: Double {
+    guard style == .automatic else { return entry }
+    let frames = ceil(seconds*MixDeck.hz)+1
+    return entry + frames*rate/MixDeck.hz + MixDeck.recoveryDistance(rate)
+  }
   func releases(by cue: Double?) -> Bool {
     guard let cue else { return true }
-    if style != .automatic { return entry <= cue }
-    let frames = ceil(seconds*MixDeck.hz)+1
-    return entry + frames*rate/MixDeck.hz + MixDeck.recoveryDistance(rate) <= cue + PassageStart.tolerance
+    return readyPosition <= cue + (style == .automatic ? PassageStart.tolerance : 0)
   }
 
   static func plan(from out: MixDeck, to inc: MixDeck, prompt: Bool = false,
@@ -415,6 +421,9 @@ final class MixBus {
   private var performance = MixPerformance()
   private(set) var renderedDecks: DeckMonitor?
   private(set) var renderedLeadPeak: Float = 0
+  // Frame in this block at which scheduled points took effect. A rejected
+  // schedule or manual skip cannot authorize a rehearsal comparison.
+  private(set) var scheduledStart: Int?
   private var usingMixPoints = false
   private var frame = 0
   private var frameStep = 1
@@ -565,6 +574,7 @@ final class MixBus {
   func render(into buffer: AVAudioPCMBuffer, holdForPassage: Bool = false,
               arrivalBy cue: Double? = nil) throws -> MixDeck? {
     renderedDecks = nil
+    scheduledStart = nil
     renderedLeadPeak = 0
     var soloPeak: Float = 0
     var monitor: DeckMonitor?
@@ -594,6 +604,7 @@ final class MixBus {
                 arrangement: mix.arrangement, loop: mix.loop, fx: mix.fx)
               if p.releases(by:cue) {
                 try begin(p, incoming: inc, usingPoints: points.bars != nil)
+                scheduledStart = i
               } else {
                 scheduledPoints = nil
                 try begin(arrivalBy:cue)

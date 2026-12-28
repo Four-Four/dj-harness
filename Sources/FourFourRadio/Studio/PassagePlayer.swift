@@ -50,6 +50,8 @@ struct PassageAutomation {
 final class PassagePlayer {
   private typealias Stereo = SIMD2<Float>
   private final class Voice {
+    var monitored = true
+    var drivesKeys = true
     var deck: MixDeck?
     var sequence: SampleSequence?
     let stems: DeckStems?
@@ -67,6 +69,8 @@ final class PassagePlayer {
     private var filter = ChannelFilter()
     var effects: ChannelEffects?
     var sidechain: Sidechain?
+    let openings: PhraseAnswer.Map?
+    var gapIndex = 0
     let shared: Bool
     let channel: Int
     var dub: Stereo? { effects?.dub }
@@ -89,6 +93,7 @@ final class PassagePlayer {
       channel = p.deck
       shared = p.shared == true
       sidechain = p.duck.map(Sidechain.init)
+      openings = clip.openings
       effects = !shared && (echo || reverb) ? ChannelEffects(echoBeats:p.echo_beats,feedback:p.feedback,decay:p.decay_seconds,
         echo:echo,reverb:reverb,beat:beat,
         moves:(p.moves ?? []).map { DubMove(beat:$0.beat,feedback:$0.feedback,feedback_filter:$0.feedback_filter) },
@@ -106,7 +111,10 @@ final class PassagePlayer {
         source.channel = p.deck
         try source.seek(clip.cue)
         source.speed = clip.rate
-        if p.sync != false {
+        // Sync still sets the cue and pitch-locked speed. For isolated
+        // melodic stems choose splices by waveform similarity and real
+        // attacks. Pinning every supposed kick can phase a sustained note.
+        if p.sync != false && (p.stem == nil || p.stem == "drums") {
           source.beatLock = BeatLock(first:(clip.offset ?? 0)*MixDeck.hz/1000/clip.rate,period:frames)
         }
         deck = source
@@ -114,20 +122,18 @@ final class PassagePlayer {
       automation = PassageAutomation(p,frames:frames)
       if cycle > 0, let deck {
         let count = Int(cycle.rounded())
-        let seam = min(240,count/4)
-        loop.reserveCapacity(count+seam)
-        for i in 0..<(count+seam) {
+        let span = Double(p.loop_beats ?? 0)*beat*clip.rate
+        deck.confineLoop(from:clip.cue,duration:span)
+        stems?.beginLoop(count:count,from:clip.cue,duration:span)
+        loop.reserveCapacity(count)
+        for i in 0..<count {
           if i % 4096 == 0 { try Task.checkCancellation() }
           let (l,r) = try deck.sample()
-          try stems?.cacheLoopFrame(deck.lastSplice,count:count,seam:seam)
+          try stems?.cacheLoopFrame(deck.lastSplice)
           loop.append(.init(l,r))
         }
-        for i in 0..<seam {
-          let weight = Float(0.5 - 0.5*cos(.pi*Double(i)/Double(seam)))
-          loop[i] = loop[count+i]*(1-weight) + loop[i]*weight
-        }
-        stems?.finishLoop(count:count,seam:seam)
-        loop.removeLast(seam)
+        LoopEdge.close(&loop)
+        stems?.finishLoop()
       }
     }
 
@@ -160,7 +166,9 @@ final class PassagePlayer {
         raw = .init(l,r)
       } else { throw PlayerIssue("Missing source for this part.") }
       let controls = automation.value(at:frame)
-      let v = controls.bands, f = controls.filter, wet = controls.sends
+      var v = controls.bands
+      if let openings { v.w *= openings.gain(frame,index:&gapIndex) }
+      let f = controls.filter, wet = controls.sends
       source = raw
       if let stems, let deck {
         raw = try stems.mix(raw,frame:frame,cut:deck.lastSplice,loopPosition:loopPosition)
@@ -200,6 +208,7 @@ final class PassagePlayer {
   }
 
   let score: DeckPassage
+  var references = [PlaybackReference]()
   // Resolve instrument credits once. A block only gathers the active parts.
   let sourceIDs: [[String]]
   private let voices: [Voice]
@@ -333,9 +342,17 @@ final class PassagePlayer {
 
   // Split at control events so presentation receipts and history follow
   // the audible buffer even when the device is several seconds behind.
-  func render(_ buffer: AVAudioPCMBuffer, limit: Int = Int.max, review: AttackReview? = nil) throws {
+  func makeCapture(capacity: Int, lanes: [Int]) -> DeckCapture {
+    var credits = [Int:[String]]()
+    for lane in lanes { credits[voices[lane].channel,default:[]] += sourceIDs[lane] }
+    return DeckCapture(frames:max(0,min(capacity,boundary-frame)),credits:credits,shared:bus != nil)
+  }
+
+  func render(_ buffer: AVAudioPCMBuffer, limit: Int = Int.max, review: AttackReview? = nil,
+              capture: DeckCapture? = nil) throws {
     let count = min(Int(buffer.frameCapacity),boundary-frame,limit)
     guard count > 0, let dest = buffer.floatChannelData else { buffer.frameLength = 0; return }
+    if let capture, count > capture.frames { throw PlayerIssue("Capture block too small.") }
     let lanes = active
     for lane in lanes { voices[lane].blockPeak = 0 }
     busPeak = 0
@@ -350,14 +367,17 @@ final class PassagePlayer {
         for lane in lanes {
           let v = voices[lane]
           try v.read(frame,capture:i == 0)
-          keys[v.channel] += v.signal
+          if v.drivesKeys { keys[v.channel] += v.signal }
         }
       }
       for lane in lanes {
         let v = voices[lane]
+        if !v.monitored { continue }
         if !usesKeys { try v.read(frame,capture:i == 0) }
         let gain = v.sidechain.map { $0.follow(keys[$0.source]) } ?? 1
         let dry = v.finish(frame,beat:time,gain:gain)
+        capture?.add(dry,deck:v.channel,frame:i)
+        review?.layers?.add(dry,index:lane,frame:frame)
         if v.shared {
           echo += dry*v.sends.x + v.stemDelay*gain
           room += dry*v.sends.y + v.stemRoom*gain
@@ -370,6 +390,7 @@ final class PassagePlayer {
       padPeak = max(padPeak,abs(pads.x),abs(pads.y))
       if let bus {
         let wet = bus.shared(echo,room,remaining:busEnd-frame,at:time)
+        capture?.add(wet,deck:6,frame:i)
         x += wet
         busPeak = max(busPeak,abs(wet.x),abs(wet.y))
       }
@@ -431,8 +452,8 @@ final class PassagePlayer {
           stem:p.stem,stemLevels:v.stemLevels,loop:p.loop_beats,loopBeat:loopBeat,seconds:v.sequence == nil ? clip.cue+elapsed*clip.rate/MixDeck.hz : clip.cue,
           bands:v.bands,filter:v.sweep,echo:v.sends.x,reverb:v.sends.y,gain:v.fader,peak:state == .playing ? v.blockPeak : 0,
           trigger:v.sidechain?.source,reduction:v.sidechain.map { -20*log10($0.gain) } ?? 0,
-          dub:v.dub,shared:v.shared,padIndex:deck == 5 ? i : nil,
-          sample:v.sequence?.display(from:start,through:frame))
+          dub:v.dub,shared:v.shared,padIndex:deck == 5 ? i : nil,rate:clip.rate,
+          sample:v.sequence?.display(from:start,through:frame),answering:p.answer?.source)
       }
       var row = channel(activePads.first ?? selected)
       if activePads.count > 1 {
@@ -454,12 +475,19 @@ final class PassagePlayer {
     return result
   }
 
-  static func excerpt(_ score: DeckPassage, beat: Double, seconds: Int, review: AttackReview? = nil) throws -> AVAudioPCMBuffer {
+  static func excerpt(_ score: DeckPassage, beat: Double, seconds: Int, review: AttackReview? = nil,
+                      monitor: PartMonitor? = nil) throws -> AVAudioPCMBuffer {
     guard (0...Double(score.draft.length)).contains(beat), (1...12).contains(seconds) else {
       throw PlayerIssue("Check the starting beat and clip duration.")
     }
     let start = Int((beat*score.beat*MixDeck.hz).rounded()), count = Int(MixDeck.hz)*seconds
     let run = try PassagePlayer(score)
+    if let monitor {
+      for (i,voice) in run.voices.enumerated() where !monitor.includes(i) {
+        voice.monitored = false
+        voice.drivesKeys = monitor.solo
+      }
+    }
     guard start+count <= run.total,
           let format = AVAudioFormat(standardFormatWithSampleRate: MixDeck.hz,channels:2),
           let scratch = AVAudioPCMBuffer(pcmFormat:format,frameCapacity:4096),

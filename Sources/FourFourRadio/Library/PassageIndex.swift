@@ -104,6 +104,15 @@ final class PassageIndex: @unchecked Sendable {
 
   private let lock = NSLock()
   private var data = [String:Record]()
+  // The normal inventory pass already resolves available stems. Keep only
+  // names here. Open the current version again before measuring a phrase.
+  private var parts = [String:Set<String>]()
+  var prepared: [String:Set<String>] { lock.withLock { parts } }
+
+  func updateStems(_ id: String, files: [String:URL]) {
+    let names = Set(files.keys)
+    lock.withLock { parts[id] = names.isEmpty ? nil : names }
+  }
   var records: [String:Record] { lock.withLock { data } }
   var count: Int { lock.withLock { data.count } }
 
@@ -121,10 +130,12 @@ final class PassageIndex: @unchecked Sendable {
   func load(_ song: Song, cache: URL?, cachedOnly: Bool) throws -> Bool {
     try Task.checkCancellation()
     guard Self.local(song.url), let version = Version(song.url) else {
-      lock.withLock { data[song.id] = nil }
+      lock.withLock { data[song.id] = nil; parts[song.id] = nil }
       return false
     }
-    let vocal = StemSeparationService.radioStems(for:song.url)["vocals"].flatMap { Self.local($0) ? $0 : nil }
+    let stems = RadioStems.available(song.url)
+    updateStems(song.id,files:stems)
+    let vocal = stems["vocals"].flatMap { Self.local($0) ? $0 : nil }
     let analysis = song.analysis.flatMap { Self.local($0) ? $0 : nil }
     let notes = TrackInspection.recordURL(song.url,in:TrackInspection.records)
     let source = Source(audio:version,analysis:analysis.flatMap { Version($0) },
@@ -191,6 +202,12 @@ final class PassageIndex: @unchecked Sendable {
   private var task: Task<Void,Never>?
   private var catalog = Catalog([])
   @Published private(set) var status = "Waiting for library"
+  @Published private(set) var readyTracks = 0
+  func refreshStems(_ song: Song, files: [String:URL]) {
+    guard catalog.byID[song.id]?.url == song.url else { return }
+    catalog.passageIndex.updateStems(song.id,files:files)
+    readyTracks = catalog.passageIndex.prepared.count
+  }
   @Published var enabled: Bool {
     didSet {
       defaults.set(enabled,forKey:"indexPassages")
@@ -205,6 +222,7 @@ final class PassageIndex: @unchecked Sendable {
   func set(_ library: Catalog) {
     task?.cancel()
     catalog = library
+    readyTracks = library.passageIndex.prepared.count
     let songs = library.songs, index = library.passageIndex
     let cache = library.analysisCache?.directory.appendingPathComponent("Passages-v1")
     guard !songs.isEmpty else { status = "Waiting for library"; return }
@@ -235,5 +253,9 @@ final class PassageIndex: @unchecked Sendable {
       await self?.update("\(index.count) of \(songs.count) tracks"+suffix)
     }
   }
-  private func update(_ text: String) { if !Task.isCancelled { status = text } }
+  private func update(_ text: String) {
+    guard !Task.isCancelled else { return }
+    status = text
+    readyTracks = catalog.passageIndex.prepared.count
+  }
 }

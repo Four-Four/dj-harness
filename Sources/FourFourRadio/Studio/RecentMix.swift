@@ -7,6 +7,8 @@ import AVFoundation
 final class RecentMix: @unchecked Sendable {
   private struct Block {
     let audio: AVAudioPCMBuffer
+    var capture: DeckCapture?
+    let afterBreak: Bool
     let ids: [String]
     let decks: DeckMonitor?
     let passage: String?
@@ -19,12 +21,31 @@ final class RecentMix: @unchecked Sendable {
     }
   }
   private let lock = NSLock()
+  let monitor = MixMonitor()
+  let verification = PlaybackChecks()
   private var ring = [Block?](repeating:nil,count:2560)
   private var first = 0, count = 0, frame = 0
   private var beat = 0.0
   private var lastScore: DeckPassage?
   private var lastOrigin: Int?
   private var lastSpan: Range<Int>?
+  struct PairStart {
+    let reference: PlaybackReference
+    let frame: Int
+  }
+  private var pendingPair: PairStart?
+  private var continuousFrom = 0
+
+  // A seek can land back in the same record. Do not splice a pre-seek
+  // reference onto the next output, even if the track IDs still agree.
+  func interrupt() {
+    lock.withLock {
+      continuousFrom = frame
+      pendingPair = nil
+      lastSpan = nil
+    }
+  }
+
   func presentedStart(_ id: String, beat: Double, seconds: Int) throws -> Double {
     try lock.withLock {
       guard let score = lastScore, score.name == id, let origin = lastOrigin, let span = lastSpan else {
@@ -45,6 +66,10 @@ final class RecentMix: @unchecked Sendable {
   func clear() {
     lock.withLock {
       while count > 0 { discardFirst() }
+      monitor.reset()
+      verification.reset()
+      pendingPair = nil
+      continuousFrom = frame
       lastScore = nil
       lastSpan = nil
       lastOrigin = nil
@@ -57,7 +82,8 @@ final class RecentMix: @unchecked Sendable {
     count -= 1
   }
 
-  func append(_ pcm: AVAudioPCMBuffer, head: Playhead, score: DeckPassage? = nil) {
+  func append(_ pcm: AVAudioPCMBuffer, head: Playhead, score: DeckPassage? = nil,
+              references: [PlaybackReference] = [], pair: PairStart? = nil, capture: DeckCapture? = nil) {
     guard pcm.frameLength > 0, let song = head.song else { return }
     let (ids,reserved) = head.presentedSources(frames:Int(pcm.frameLength))
     let rate = head.bpm ?? song.bpm ?? 120
@@ -73,19 +99,79 @@ final class RecentMix: @unchecked Sendable {
         lastScore = score
         lastSpan = start..<(frame+Int(pcm.frameLength))
       }
-      let entry = Block(audio:pcm,ids:ids,decks:head.decks,passage:score?.name,protected:reserved,first:frame,start:beat,end:next)
+      // Up to 256 presented buffers of deck audio, at most 48 MiB
+      // for five stereo channels and the shared return at 4096 frames.
+      if count >= 256 { ring[(first+count-256)%ring.count]?.capture = nil }
+      let taps = reserved || capture?.frames != Int(pcm.frameLength) ? nil : capture
+      let entry = Block(audio:pcm,capture:taps,afterBreak:frame == continuousFrom,ids:ids,decks:head.decks,passage:score?.name,protected:reserved,first:frame,start:beat,end:next)
       ring[(first+count)%ring.count] = entry
       count += 1
       beat = next
+      let old = frame
       frame += Int(pcm.frameLength)
+      if !references.isEmpty, let score, let origin = lastOrigin, let span = lastSpan {
+        for ref in references where ref.id == score.name && origin+ref.start >= span.lowerBound &&
+          origin+ref.end <= span.upperBound && origin+ref.end > old {
+          verification.submit(ref,at:origin+ref.start,in:self)
+        }
+      }
+      // Convert the offset within the block into a position on the completed
+      // master. Windows can start before the overlap or end on the new lead.
+      if let pair {
+        let lo = old + pair.frame + pair.reference.start
+        pendingPair = lo >= continuousFrom ? PairStart(reference:pair.reference,frame:lo) : nil
+      }
+      if let window = pendingPair, let tracks = window.reference.pair {
+        if score != nil || (song.id != tracks.from && song.id != tracks.to) {
+          pendingPair = nil
+        } else if window.frame + Int(window.reference.pcm.frameLength) <= frame {
+          verification.submit(window.reference,at:window.frame,in:self)
+          pendingPair = nil
+        }
+      }
+      // Use the master clock so the cadence does not depend on device block size.
+      if frame >= 192000, frame/96000 != old/96000 {
+        monitor.submit(end:(frame/96000)*96000,bpm:bpm,mix:self)
+      }
     }
   }
 
   var info: Object? {
     lock.withLock {
       guard let oldest = ring[first] else { return nil }
-      return ["oldest_beat":max(beat-128,oldest.start),"end_beat":beat,"frame":frame]
+      var result: Object = ["oldest_beat":max(beat-128,oldest.start),"end_beat":beat,"frame":frame]
+      var ranges = [Object](), end: Double?, start = 0.0, channels = Set<Int>()
+      func finish() {
+        if let end { ranges.append(["start":max(start,beat-128),"end":end,"channels":channels.sorted()]) }
+      }
+      for i in (max(0,count-256)..<count).reversed() {
+        guard let b = ring[(first+i)%ring.count], let taps = b.capture else {
+          finish()
+          if ranges.count == 4 { break }
+          end = nil
+          channels.removeAll(keepingCapacity:true)
+          continue
+        }
+        start = b.start
+        end = end ?? b.end
+        channels.formUnion(taps.channels)
+        if b.afterBreak {
+          finish()
+          if ranges.count == 4 { break }
+          end = nil
+          channels.removeAll(keepingCapacity:true)
+        }
+      }
+      if ranges.count < 4 { finish() }
+      if !ranges.isEmpty { result["channel_ranges"] = ranges }
+      return result
     }
+  }
+
+  var seconds: Double { lock.withLock { Double(frame)/MixDeck.hz } }
+  func checks(limit: Int) -> [Object] {
+    let now = seconds
+    return monitor.recent.filter { now-$0.start <= 22 && !$0.cues.isEmpty }.suffix(limit).map(\.summary)
   }
 
   var reviewBounds: Object {
@@ -141,7 +227,13 @@ final class RecentMix: @unchecked Sendable {
     return PerformanceWindow(pcm:result,start:Double(lo)/MixDeck.hz,ids:ids.sorted(),moments:moments)
   }
 
-  func capture(_ name: String, at start: Double, beats: Double) throws -> RadioSample {
+  func capture(_ name: String, at start: Double, beats: Double, channels: [Int]? = nil) throws -> RadioSample {
+    if let channels {
+      guard (1...6).contains(channels.count), Set(channels).count == channels.count,
+            channels.allSatisfy({ (1...6).contains($0) }) else {
+        throw PlayerIssue("Choose distinct decks 1–5 or shared return 6.")
+      }
+    }
     let label = name.trimmingCharacters(in:.whitespacesAndNewlines)
     guard (1...40).contains(label.count), !label.contains(where:{ $0.isNewline }),
           start.isFinite, beats.isFinite, beats > 0, beats <= 40 else {
@@ -171,19 +263,38 @@ final class RecentMix: @unchecked Sendable {
     for block in blocks {
       try Task.checkCancellation()
       guard !block.protected else { throw PlayerIssue("Choose an interval outside protected music.") }
-      ids.formUnion(block.ids)
+      if let channels {
+        guard let tap = block.capture, !block.afterBreak || block.first == a.first else {
+          throw PlayerIssue("Select a continuous interval inside a recent channel range.")
+        }
+        for channel in channels { ids.formUnion(tap.credits[channel] ?? []) }
+        if channels.contains(6) { ids.formUnion(block.ids) }
+      } else { ids.formUnion(block.ids) }
       guard let data = block.audio.floatChannelData else { throw PlayerIssue("Missing master audio.") }
       for i in block.offset(start)..<block.offset(end) {
-        let x = SIMD2(data[0][i],data[1][i])
+        let x: SIMD2<Float>
+        if let channels {
+          guard let taps = block.capture else { throw PlayerIssue("Select an interval within a recent channel range.") }
+          x = taps.read(channels,at:i)
+        } else { x = SIMD2(data[0][i],data[1][i]) }
         guard x.x.isFinite, x.y.isFinite else { throw PlayerIssue("Invalid signal in master.") }
         frames.append(x)
         peak = max(peak,abs(x.x),abs(x.y))
       }
     }
     guard frames.count == n, peak > 0.00001 else { throw PlayerIssue("Silent or incomplete master cut.") }
+    if let channels {
+      let present = Set(blocks.flatMap { $0.capture?.channels ?? [] })
+      guard Set(channels).isSubset(of:present) else { throw PlayerIssue("A requested channel was absent in that interval.") }
+      if peak > 1 {
+        for i in frames.indices { frames[i] *= 1/peak }
+        peak = 1
+      }
+    }
+    let title = channels?.map { $0 == 6 ? "Shared return" : "Deck " + String($0) }.joined(separator:" + ")
     let cut = RadioSampleBank.Cut(key:"m-"+UUID().uuidString.prefix(10),name:label,id:lead,stem:nil,
-      start_seconds:Double(offset)/MixDeck.hz,seconds:seconds,modified:nil,size:nil,title:"Master mix",
-      artist:RadioIdentity.title,masterIDs:ids.sorted())
+      start_seconds:Double(offset)/MixDeck.hz,seconds:seconds,modified:nil,size:nil,title:title ?? "Master mix",
+      artist:RadioIdentity.title,masterIDs:ids.sorted(),sourceBeats:beats)
     return RadioSample(cut:cut,frames:frames,peak:peak,duration:seconds)
   }
 }

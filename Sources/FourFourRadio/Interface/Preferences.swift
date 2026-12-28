@@ -534,6 +534,7 @@ struct Preferences: View {
           "Reload the selected source without interrupting playback or changing the queue.")
       }
       PassageScanControl(scan:station.passageScan)
+      StemStorageView()
       Divider()
       if station.usingFolder {
         locationRow("Audio folder", station.musicFolderLocation) { station.chooseSource(folder: true) }
@@ -875,6 +876,10 @@ private struct PassageScanControl: View {
       VStack(alignment:.leading,spacing:4) {
         Text("Index musical passages")
         Text(scan.status).font(.caption).foregroundStyle(.secondary)
+        if scan.readyTracks > 0 {
+          Text("\(scan.readyTracks) tracks with searchable stems").font(.caption).foregroundStyle(.secondary)
+            .help("The DJ can search prepared parts by instrument, tempo and key. Levels are measured on this Mac when requested.")
+        }
       }
       Spacer()
       Toggle("Index musical passages",isOn:$scan.enabled).labelsHidden().toggleStyle(.switch)

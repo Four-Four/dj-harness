@@ -59,6 +59,7 @@ struct RecentMixTests {
       active:[:],allowance:0,known:{_ in false})
     #expect(result.1 == nil && result.0.contains("temporary"))
     let sample = try #require(bank.masterCuts.first)
+    #expect(try sample.measureGroove(bpm:nil).span == 1)
     let actual = hardware.blocks.flatMap { fx.values($0.1) }
     #expect(sample.frames.count == 24000 && sample.frames.map(\.x).elementsEqual(actual.prefix(24000)))
     let next = PassageStudio(bank:bank), helper = SamplerTests()

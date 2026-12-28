@@ -56,6 +56,8 @@ private struct RadioCommands: Commands {
       Button("Settings…") { windows.openSettings(station) }.keyboardShortcut(",", modifiers: .command)
     }
     CommandGroup(after: .windowArrangement) {
+      Button("Recordings") { windows.openRecordings(station) }
+        .keyboardShortcut("r",modifiers:[.command,.shift])
       Button("DJ Activity") { windows.openConversation(station.conversations, tab: .playback) }
     }
   }

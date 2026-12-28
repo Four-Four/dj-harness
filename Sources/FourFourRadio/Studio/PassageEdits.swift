@@ -12,7 +12,10 @@ extension PassageDraft {
     let feedback, decay_seconds: Float?
     let duck: Duck?
     let stem_moves: [StemMove]?
-    let remove_duck: Bool?
+    let remove_duck, remove_answer: Bool?
+    let answer: PhraseAnswer?
+    let transpose: Int?
+    let sample_key: String?
   }
 
   static var editsSchema: Object {
@@ -23,6 +26,10 @@ extension PassageDraft {
                     "feedback":TransitionFX.regen,"feedback_filter":TransitionFX.sweep] as Object]
     var fields: Object = ["part":integer,"start":integer,"end":integer,"lead_beat":integer,"loop_beats":integer,
       "cue_seconds":number,"advance_ms":number,"remove_move":number,"move":move]
+    fields["answer"] = PhraseAnswer.schema
+    fields["remove_answer"] = ["type":"boolean"]
+    fields["transpose"] = ["type":"integer","minimum":-12,"maximum":12,"description":"Shift a sampler part by semitones while retaining hit lengths."] as Object
+    fields["sample_key"] = ["type":"string","description":"Substitute a pad and keep the sampler part's timing, gain, EQ and effects."]
     fields["stem_moves"] = StemMove.schema
     fields["duck"] = Duck.schema(pair:false)
     fields["remove_duck"] = ["type":"boolean","description":"True to clear this part's sidechain instead of setting duck."]
@@ -48,11 +55,15 @@ extension PassageDraft {
     return schema
   }
 
-  func edited(_ rows: [Object]) throws -> Self {
-    let fields: Set<String> = ["part","start","end","lead_beat","loop_beats","cue_seconds","advance_ms","remove_move","move","echo_beats","feedback","decay_seconds","duck","remove_duck","stem_moves"]
+  func edited(_ rows: [Object], substitutions: [String:RadioSampleBank.Cut] = [:]) throws -> Self {
+    let fields: Set<String> = ["part","start","end","lead_beat","loop_beats","cue_seconds","advance_ms","remove_move","move","echo_beats","feedback","decay_seconds","duck","remove_duck","stem_moves","answer","remove_answer","transpose","sample_key"]
     let controls: Set<String> = ["beat","gain","low","mid","high","filter","echo","reverb","feedback","feedback_filter"]
     guard !rows.isEmpty, rows.allSatisfy({ row in
       guard row.count > 1, fields.isSuperset(of:row.keys), !row.values.contains(where: { $0 is NSNull }) else { return false }
+      if let raw = row["answer"] {
+        guard let spec = raw as? Object, row["remove_answer"] as? Bool != true,
+              Set(spec.keys).isSubset(of:["source","min_beats","fade_beats","threshold_db","floor","stem_set"]) else { return false }
+      }
       if let raw = row["duck"] {
         guard let route = raw as? Object, row["remove_duck"] as? Bool != true,
               Set(route.keys).isSubset(of:["source","band","depth_db","threshold_db","attack_ms","hold_ms","release_ms"]),
@@ -78,7 +89,36 @@ extension PassageDraft {
       if let v = edit.echo_beats { p.echo_beats = v }
       if let v = edit.feedback { p.feedback = v }
       if let v = edit.decay_seconds { p.decay_seconds = v }
-      if let moves = edit.stem_moves { p.stem_moves = moves.isEmpty ? nil : moves }
+      if let moves = edit.stem_moves {
+        p.stem_moves = moves.isEmpty ? nil : moves
+        if moves.isEmpty && p.stem == nil { p.stem_set = nil }
+      }
+      if edit.remove_answer == true { p.answer = nil }
+      else if let answer = edit.answer { p.answer = answer }
+      if let key = edit.sample_key {
+        guard var pattern = p.sampler, let cut = substitutions[key] else {
+          throw PlayerIssue("Use sample_key to replace a sampler sound in compose_passage.")
+        }
+        pattern.key = key
+        p.sampler = pattern
+        p.id = cut.id
+        p.cue_seconds = cut.start_seconds
+        p.stem = cut.stem
+        p.stem_set = cut.stem_set
+      }
+      if let shift = edit.transpose {
+        guard var pattern = p.sampler, (-12...12).contains(shift) else { throw PlayerIssue("Transpose a sampler part by up to 12 semitones.") }
+        pattern.hits = try pattern.steps.map { old in
+          var h = old
+          let pitch = pattern.pitch(h)
+          guard (-12...12).contains(pitch), (-12...12).contains(pitch+shift) else { throw PlayerIssue("Transposed hit exceeds one octave.") }
+          h.pitch = pitch+shift
+          h.note = nil
+          if h.duration_beats == nil { h.keep_duration = true }
+          return h
+        }
+        p.sampler = pattern
+      }
       if edit.remove_duck == true { p.duck = nil }
       else if let key = edit.duck { p.duck = key }
       if let beat = edit.remove_move {

@@ -93,6 +93,8 @@ struct StationView: View {
       review += 1
     } showLog: {
       windows.openConversation(station.conversations, tab: .playback)
+    } showRecordings: {
+      windows.openRecordings(station)
     }
   }
 

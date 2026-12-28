@@ -2,6 +2,10 @@ import Foundation
 
 enum Groovebox {
   static let brief = """
+    The pattern key can be at pitch zero while individual lanes are heavily transposed. Check tuning_checks on the actual hits. To keep a rhythm while changing a hook, use based_on and replace just its lane or remove that lane by name.
+    To trade hits gradually, use groovebox with based_on and morph_to (two equal-length pattern keys), cycles:8 and an optional name or bpm. Match lane names for replacements. Offbeat hits change before strong beats. You can use grids, hits or borrowed grooves. Up to 12 lanes total, 3–32 cycles, 64 beats, 40 seconds. The resulting single pad runs the entire change. Rehearse any section before scheduling.
+    To borrow timing and accents, try a groovebox lane like {"name":"answer","sound":"rim","groove":{"key":"PAD","band":"high","gate":0.125}}. The Mac measures the pad locally once and plays only sound. Band full, low or high estimates attacks, not instruments. Use source bpm inside groove for a cut in seconds. Beat cuts know their length. Use min_velocity to drop weak hits. Borrowed hits keep their timing even with pattern swing. To try another sound, send based_on plus only the lane name and sound. Save rhythm alone via repertoire with action save, name, key, groove_only:true. Reuse via groove:{"item":"ITEM"}.
+    To rearrange a sample_bank batch on ONE lane, use its slice_set as sound. Example {"name":"Reply","beats":4,"lanes":[{"name":"chops","sound":"SLICE_SET","order":[1,2,0,-4,1,1,7,8],"step_beats":0.5}]}. Numbers select the original slices, 0 rests, negatives reverse. Use 0 for skipped slices. The order repeats. It fits each step at the lead tempo without changing pitch (50–200% of source duration). For faster cuts or a native-speed stutter use fit:false. Audition with check_key or hear_key at the intended bpm.
     groovebox is your offline drum machine and sequencer. Design sounds with patch (voice and controls or a short wave cycle are cheaper than raw PCM). Combine voices, library/stem cuts and patches in lanes. Example {"name":"Air","beats":4,"lanes":[{"name":"metal","sound":"hat","grid":"..X...x...X...3."}]}. A pattern key alone in sampler on deck 5 loops at the lead tempo with independent hit pitch. Each pattern takes one pad. Use additional pads for separate EQ or sends. Sidechain sees channel 5 as a whole. Inspect or vary with based_on. You can prepare these at any time, preview with sample_bank hear_key when audio is available, rehearse in context and save via repertoire. Nothing plays until scheduled. Use your judgement.
     """
   static var fields: Object {
@@ -18,13 +22,19 @@ enum Groovebox {
       "pcm16":["type":"string","maxLength":21848,"description":"Alternatively supply only base64 signed 16-bit LE mono PCM and sample_rate. Original one-shot, 20 ms to 8192 samples."] as Object,
       "sample_rate":["type":"integer","minimum":8000,"maximum":48000] as Object]
     let lane: Object = [
-      "name":text,"sound":["type":"string","description":"A voice name, patch key or library cut key."] as Object,
+      "name":text,"sound":["type":"string","description":"A voice, patch key, library cut key or slice_set."] as Object,
+      "groove":GrooveTransfer.schema,
+      "order":["type":"array","minItems":1,"maxItems":64,
+        "items":["type":"integer","minimum":-16,"maximum":16] as Object,
+        "description":"For slice_set only. Source numbers in order, 0 rest, negative reverse. Repeats to fill beats. Omit grid, hits, repeat_beats and root."] as Object,
+      "fit":["type":"boolean","description":"With order, fit slices to the step without changing pitch (default true). False plays at native speed and gates at the next step."],
       "grid":["type":"string","description":"x hit, X accent, 1–9 velocity, . rest. Repeats to fill beats. Spaces and | ignored."] as Object,
-      "step_beats":number(1.0/64,4),"repeat_beats":number(0.25,16),
+      "step_beats":["type":"number","minimum":1.0/64,"maximum":16,"description":"Grid 1/64–4 beats. For order, 1/8–16 beats, defaults to slice_beats."] as Object,"repeat_beats":number(0.25,16),
       "hits":["type":"array","items":SamplePattern.hitSchema,"minItems":1,"maxItems":64] as Object,
       "root":text,"gain":unit,"pan":number(-1,1),"choke":["type":"string","description":"Hits cut off earlier hits in this group."]]
     return [
       "name":["type":"string","maxLength":40] as Object,
+      "morph_to":text,"cycles":["type":"integer","minimum":3,"maximum":32] as Object,
       "based_on":text,"beats":["type":"integer","minimum":1,"maximum":16] as Object,
       "bpm":number(40,300),"swing":unit,
       "remove":["type":"array","items":text,"maxItems":12] as Object,
@@ -54,7 +64,8 @@ enum Groovebox {
   }
 
   struct Request: Decodable {
-    var name, based_on: String?
+    var name, based_on, morph_to: String?
+    var cycles: Int?
     var beats: Int?
     var bpm, swing: Double?
     var lanes: [DrumLoop.Lane]?
@@ -65,7 +76,7 @@ enum Groovebox {
 
 extension Director {
   func grooveboxTool() -> Object {
-    tool("groovebox","List instruments with {}. Give name and either patch or lanes. Lane uses grid (default sixteenths) or timed hits like sampler. Defaults 4 beats, preview 120 bpm, lane gain 0.7. based_on alone reads a key. To make a new version send based_on with changed patch fields or complete replacement lanes by name, optional remove names. Returns a reusable sampler key. No playback.",Groovebox.fields,[])
+    tool("groovebox","List instruments with {}. Give name and either patch or lanes. Use grid, timed hits, slice order or groove per lane. Defaults 4 beats, preview 120 bpm, lane gain 0.7. based_on alone reads a key. To make a new version send based_on with changed patch fields or replacement lanes by name, optional remove names. A lane with only name and sound substitutes the sound and keeps its settings. Returns a reusable sampler key. No playback.",Groovebox.fields,[])
   }
 }
 
@@ -89,13 +100,19 @@ extension PassageStudio {
       pads[key]?.cut ?? saved.first { $0.key == key }
     }
     let base = request.based_on.flatMap(lookup)
+    if request.cycles != nil && request.morph_to == nil { throw PlayerIssue("Use cycles with morph_to.") }
     if request.based_on != nil {
       guard let base, base.isInstrument else { throw PlayerIssue("Use a patch or pattern key from groovebox.") }
       if args.count == 1 {
         var info = base.info
         if let loop = base.loop {
           info["swing"] = loop.swing
-          info["lanes"] = try JSONSerialization.jsonObject(with:JSONEncoder().encode(loop.lanes))
+          let editable = loop.lanes.map { lane in
+            var row = lane
+            row.borrowed = nil
+            return row
+          }
+          info["lanes"] = try JSONSerialization.jsonObject(with:JSONEncoder().encode(editable))
           info["sounds"] = loop.sources.map(\.info)
         } else if let patch = base.patch {
           if let data = patch.pcm16 { info["pcm_bytes"] = Data(base64Encoded:data)?.count; info["sample_rate"] = patch.sample_rate }
@@ -126,27 +143,32 @@ extension PassageStudio {
     } else {
       guard base?.patch == nil else { throw PlayerIssue("Use the patch key as a lane sound or revise with patch fields.") }
       var loop = base?.loop ?? DrumLoop(beats:4,bpm:120,swing:0,lanes:[],sources:[])
+      if let target = request.morph_to {
+        guard let base, base.loop != nil, let other = lookup(target), let destination = other.loop,
+              Set(args.keys).isSubset(of:["name","based_on","morph_to","cycles","bpm"]) else {
+          throw PlayerIssue("Supply based_on and morph_to pattern keys with optional cycles, name and bpm.")
+        }
+        loop = try loop.morphing(from:base.name,into:destination,named:other.name,
+                                 cycles:request.cycles ?? 4,tempo:request.bpm ?? loop.bpm)
+      } else if loop.morph != nil && (request.beats != nil || request.swing != nil) {
+        throw PlayerIssue("To change the length or swing, edit the source patterns and morph again.")
+      }
       let changes = request.lanes ?? [], removed = Set(request.remove ?? [])
       guard changes.count <= 12, (request.remove?.count ?? 0) <= 12, Set(changes.map(\.name)).count == changes.count,
             removed.isSubset(of:loop.lanes.map(\.name)), removed.isDisjoint(with:changes.map(\.name)) else {
         throw PlayerIssue("Use unique lane names. Remove only existing lanes that are not being replaced.")
       }
+      loop.beats = request.beats ?? loop.beats
+      let resolved = try await resolveGrooves(changes,raw:args["lanes"] as? [Object] ?? [],loop:loop,
+                                              library:library,active:active)
       loop.lanes.removeAll { removed.contains($0.name) }
-      for lane in changes {
+      for lane in resolved {
         if let index = loop.lanes.firstIndex(where: { $0.name == lane.name }) { loop.lanes[index] = lane }
         else { loop.lanes.append(lane) }
       }
-      loop.beats = request.beats ?? loop.beats
       loop.bpm = request.bpm ?? loop.bpm
       loop.swing = request.swing ?? loop.swing
-      let keys = Set(loop.lanes.map(\.sound).filter { DrumPatch.Voice(rawValue:$0) == nil })
-      loop.sources = try keys.sorted().map { id in
-        guard let source = loop.sources.first(where:{ $0.key == id }) ?? lookup(id),
-              source.loop == nil, source.masterIDs == nil else {
-          throw PlayerIssue("Use a voice name, library or stem cut, or patch for \(id.prefix(40)). Place master cuts and other patterns on separate pads.")
-        }
-        return source
-      }
+      try loop.bindSources(saved:saved,lookup:lookup)
       guard try JSONEncoder().encode(loop).count <= 65536 else { throw PlayerIssue("Reduce the pattern to 64 KiB. Prefer a patch to PCM.") }
       let cut = RadioSampleBank.Cut(key:key,name:label,id:key,stem:nil,start_seconds:0,
                                     seconds:0,modified:nil,size:nil,title:"",artist:"",loop:loop)
@@ -159,6 +181,14 @@ extension PassageStudio {
     var info = sample.cut.info
     info["peak"] = sample.peak
     info["onsets"] = sample.rhythm?.attacks.count
+    if let loop = sample.cut.loop {
+      let edits = loop.lanes.compactMap { lane -> Object? in
+        guard let order = lane.order else { return nil }
+        return ["name":lane.name,"slice_set":lane.sound,"order":order,"fit":lane.fit ?? true]
+      }
+      if !edits.isEmpty { info["slice_lanes"] = edits }
+    }
+    if let checks = sample.cut.loop?.concerns, !checks.isEmpty { info["tuning_checks"] = checks }
     return try Director.json(info)
   }
 

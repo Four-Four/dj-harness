@@ -8,6 +8,7 @@ struct TransitionTake: Sendable {
   let to: String
   let analysed: Bool
   let mix: ScheduledMix
+  var reference: PlaybackReference?
 
   func fits(_ source: Song, _ destination: Song, enabled: Bool) -> Bool {
     guard source.id == from, destination.id == to, enabled == analysed else { return false }
@@ -91,6 +92,7 @@ enum TransitionAudition {
     let measured: Object?
     var attacks: Object?
     var comparison: Object?
+    var comparisonPCM: AVAudioPCMBuffer? { take.reference?.pcm }
 
     func metadata(id: String, seconds: Int, remaining: Int) -> Object {
       let p = take.mix.overlap
@@ -194,7 +196,7 @@ enum TransitionAudition {
       guard p.style == .automatic || (request.bassIn == nil && request.bassOut == nil) else {
         throw PlayerIssue("Bass controls apply to overlapping mixes only.")
       }
-      let take = TransitionTake(from: a.id, to: b.id, analysed: enabled, mix: plan)
+      var take = TransitionTake(from: a.id, to: b.id, analysed: enabled, mix: plan)
       guard plan.exit >= start, take.fits(source, destination, enabled: enabled),
             take.fits(a, b, enabled: enabled) else {
         throw PlayerIssue("The blend conflicts with existing timing or a protected passage. Try another cue.")
@@ -233,6 +235,7 @@ enum TransitionAudition {
         }
         comparison = row
       }
+      if enabled { take.reference = PlaybackReference(from:a,to:b,offset:offset,pcm:pcm) }
       return Result(take:take,offset:offset,part:measureOnly ? [:] : try AudioComparison.encode(pcm,seconds:request.seconds),
                     measured:measured,attacks:meter?.attacks?.report,comparison:comparison)
     }

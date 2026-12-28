@@ -195,8 +195,17 @@ struct DeckStrip: View {
     case .playing:
       if let s = c.sample {
         HStack(spacing:3) {
-          Image(systemName:s.reverse ? "backward.fill" : "play.fill").font(.system(size:8))
-          Text(s.number == 0 ? "Ready" : "\(s.number)/\(s.total)")
+          if let slice = s.slice {
+            if slice == 0 {
+              Text("Rest").foregroundStyle(.secondary)
+            } else {
+              Image(systemName:slice < 0 ? "backward.fill" : "play.fill").font(.system(size:8))
+              Text("#\(abs(slice))")
+            }
+          } else {
+            Image(systemName:s.reverse ? "backward.fill" : "play.fill").font(.system(size:8))
+            Text(s.number == 0 ? "Ready" : "\(s.number)/\(s.total)")
+          }
         }.foregroundStyle(live && s.playing ? ink : Color.secondary)
       } else if let beat = c.loopBeat, let count = c.loop {
         HStack(spacing:3) {
@@ -220,7 +229,9 @@ struct DeckStrip: View {
       }
       let cycle = s.repeatBeats.map { String(format:"Every %g beats",$0) } ?? "Once"
       lines.append("\(cycle) · \(s.total) \(s.total == 1 ? "hit" : "hits")")
-      if s.number > 0 && s.instrument != "Pattern" {
+      if let label = s.sliceLabel { lines.append(label) }
+      if let label = s.grooveLabel { lines.append(label) }
+      if s.number > 0 && s.instrument != "Pattern" && s.instrument != "Slices" && s.grooveLabel == nil {
         lines.append(String(format:"Hit %d · %@ · %+d semitones · %.0f%% velocity",
           s.number,s.reverse ? "reverse" : "forward",s.pitch,s.velocity*100))
       }
@@ -236,6 +247,7 @@ struct DeckStrip: View {
       if abs(c.filter) > 0.01 {
         lines.append((c.filter > 0 ? "High-pass" : "Low-pass") + String(format:" filter %.0f%%",abs(c.filter)*100))
       }
+      if let source = c.answering { lines.append("Answers gaps on deck \(source)") }
       if let source = c.trigger { lines.append(String(format:"Duck from %d · %.1f dB reduction",source,c.reduction)) }
       if c.shared { lines.append("Shared delay and reverb") }
       if let levels = c.stemLevels {

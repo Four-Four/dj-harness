@@ -5,6 +5,7 @@ import SwiftUI
   private let settingsHost = RadioSettingsWindow()
   private var settingsWindow: NSWindow?
   private var conversationWindow: NSWindow?
+  private var recordingsWindow: NSWindow?
 
   static func confirmNewChat(_ station: Station) {
     guard let window = NSApp.keyWindow ?? NSApp.mainWindow, window.attachedSheet == nil else { return }
@@ -69,7 +70,19 @@ import SwiftUI
     return window
   }
 
+  @discardableResult
+  func openRecordings(_ station: Station) -> NSWindow {
+    let window = recordingsWindow ?? self.window("Recordings",
+      size:NSSize(width:900,height:590),minimum:NSSize(width:720,height:420),
+      content:RecordingsBrowser(station:station))
+    recordingsWindow = window
+    if window.isMiniaturized { window.deminiaturize(nil) }
+    window.makeKeyAndOrderFront(nil)
+    return window
+  }
+
   func windowWillClose(_ notification: Notification) {
+    if notification.object as? NSWindow === recordingsWindow { recordingsWindow = nil }
     if notification.object as? NSWindow === conversationWindow { conversationWindow = nil }
     else if notification.object as? NSWindow === settingsWindow { settingsWindow = nil }
   }

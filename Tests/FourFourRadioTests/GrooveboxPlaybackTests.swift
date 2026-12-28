@@ -14,6 +14,12 @@ extension GrooveboxTests {
         if let box {
           let text = try Director.json(box)
           #expect(text.contains("pcm16") && text.contains("open_hat") && text.contains("hits"))
+          #expect(text.contains("groove") && text.contains("min_velocity") && text.contains("item"))
+          #expect(text.contains("slice_set") && text.contains("order") && text.contains("fit"))
+          let samples = try #require(tools.first { $0["name"] as? String == "sample_bank" })
+          let controls = try Director.json(samples)
+          #expect(controls.contains("summary_only") && controls.contains("groove_key"))
+          #expect(controls.contains("solo_lanes") && controls.contains("mute_lanes"))
         }
       }
     }
@@ -85,15 +91,47 @@ extension GrooveboxTests {
   }
 
   @Test @MainActor func fourDecksPlusKitMatchTheRehearsalOnBothChannels() async throws {
+    try await verifyOutput(.pattern)
+  }
+
+  @Test @MainActor func fourDecksPlusSlicesMatchBothPreviewChannelsAndDisplay() async throws {
+    try await verifyOutput(.slices)
+  }
+
+  @Test @MainActor func borrowedRhythmFollowsLeadAndMatchesBothRehearsalChannels() async throws {
+    try await verifyOutput(.groove)
+  }
+
+  private enum FifthDeck { case pattern, slices, groove }
+  @MainActor private func verifyOutput(_ mode: FifthDeck) async throws {
     defer { try? FileManager.default.removeItem(at:fx.root) }
     let songs = try fx.library(), studio = PassageStudio(), lib = Catalog(Array(songs.values))
-    let lanes = [["name":"rim","sound":"rim","grid":"X..."],["name":"ticks","sound":"hat","grid":"..x."]]
+    var lanes: [Object] = [["name":"rim","sound":"rim","grid":"X..."],["name":"ticks","sound":"hat","grid":"..x."]]
+    if mode == .groove {
+      let donor = GrooveTransferTests().fixture(studio)
+      lanes = [["name":"answer","sound":"rim","groove":["key":donor.cut.key,"band":"high"]]]
+    } else if mode == .slices {
+      let edits = SliceLaneTests()
+      let set = try await edits.prepare(studio,try #require(songs["c"]))
+      lanes.append(edits.lane(set,[1,-3,0,5,5,6,-3,0]))
+    }
     let kit = try await instrument(studio,["name":"Machine","lanes":lanes,"bpm":130],lib)
     var rows = [root,pad(kit.cut.key)]
     for (i,id) in ["b","c","d"].enumerated() {
       rows.append(["id":id,"deck":i+2,"start":0,"end":8,"cue_seconds":1])
     }
     let plan = try await studio.compose(["parts":rows],library:lib,active:[:],known:{_ in true})
+    if mode == .groove {
+      let played = try #require(plan.clips.first(where:{ $0.sample != nil })?.sample)
+      let offsets = try #require(played.rhythm?.attacks)
+      let expected = [6912,31200,54000,78912]
+      try #require(offsets.count == expected.count && played.frames.count == 96000)
+      for (frame,target) in zip(offsets,expected) {
+        #expect(abs(frame-target) <= 96)
+        #expect(played.frames[(frame-256)..<frame].allSatisfy { $0 == .zero })
+        #expect(played.frames[frame..<(frame+256)].contains { abs($0.x) > 0.01 })
+      }
+    }
     let reference = try PassagePlayer.excerpt(plan,beat:0,seconds:4)
     let plain = try await studio.compose(["based_on":plan.name,"remove_decks":[5]],library:lib,active:[:],known:{_ in true})
     let dry = fx.values(try PassagePlayer.excerpt(plain,beat:0,seconds:4))
@@ -106,8 +144,16 @@ extension GrooveboxTests {
     output.onPerformance = { receipts.append($0) }
     output.onChange = { state in
       if let decks = state.head.decks, decks.count == 5,
-         let deck = decks.channels.first(where: { $0.id == 5 }), let sample = deck.sample,
-         deck.part == "Pattern", sample.pattern == 0x5555, sample.total == 8, sample.number > 2 { visible = true }
+         let deck = decks.channels.first(where: { $0.id == 5 }), let sample = deck.sample {
+        if mode == .groove {
+          if deck.part == "Groove", sample.grooveLabel == "answer · high rhythm from Source",
+             sample.total == 4, sample.number > 2 { visible = true }
+        } else if mode == .slices {
+          if deck.part == "Slices", sample.slice == -3 { visible = true }
+        } else if deck.part == "Pattern", sample.pattern == 0x5555, sample.total == 8, sample.number > 2 {
+          visible = true
+        }
+      }
     }
     output.setMixPoints(true)
     output.enqueue([songs["a"]!],replace:true,start:false,passages:[try PassagePlayer(plan)])

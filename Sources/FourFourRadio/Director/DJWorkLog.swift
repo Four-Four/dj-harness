@@ -25,6 +25,18 @@ struct DJWork: Identifiable, Codable {
   var inputTokens: Int?
   var reusedTokens: Int?
   var writtenTokens: Int?
+  var toolBytes: [String:Int]?
+  var savedBytes: Int?
+  var apiSeconds: Double?
+  var firstOutputSeconds: Double?
+  var planSeconds: Double?
+
+  var openingMetrics: String {
+    var facts: [String] = []
+    if let firstOutputSeconds { facts.append(String(format:"First output %.1fs",firstOutputSeconds)) }
+    if let planSeconds { facts.append(String(format:"Plan ready %.1fs",planSeconds)) }
+    return facts.joined(separator:" · ")
+  }
 
   var usageHelp: String {
     let cost = "Estimated API cost. Search fees may be incomplete."
@@ -44,7 +56,13 @@ struct DJWork: Identifiable, Codable {
   }
 
   mutating func record(_ message: DirectorMessage) {
+    if let size = message.delivery {
+      if toolBytes == nil { toolBytes = [:] }
+      toolBytes?[size.tool,default:0] += size.bytes
+      savedBytes = (savedBytes ?? 0) + size.original - size.bytes
+    }
     if let usage = message.usage {
+      apiSeconds = (apiSeconds ?? 0) + (usage.responseSeconds ?? 0)
       replies += 1
       if let tokens = usage.tokens {
         inputTokens = (inputTokens ?? 0) + tokens.input
@@ -70,14 +88,17 @@ struct DJWork: Identifiable, Codable {
     }
     let label: String
     switch message.title {
+    case "start_opening": label = "Opening record"
     case "list_tracks", "search_library", "browse_library": label = "Library search"
     case "request_stems": label = "Stem preparation"
+    case "compare_stems": label = "Comparing stems"
     case "shape_delay": label = "Live dub delay"
     case "groovebox": label = "Drum machine"
     case "sample_bank": label = "Sampler"
     case "layer_sources": label = "Layer sources"
     case "compose_passage": label = "Deck arrangement"
     case "rehearse_passage": label = "Rehearsal"
+    case "check_plan": label = "Checking the set plan"
     case "check_handoff": label = "Handoff check"
     case "schedule_passage": label = "Scheduling request"
     case "listen": label = "Requested audio"
@@ -106,6 +127,84 @@ struct DJWork: Identifiable, Codable {
 }
 
 @MainActor final class DJWorkLog: ObservableObject {
+  // Scoped to this chat, independent of the rolling spending guard and the
+  // bounded activity history. Retain counts only, even for interrupted turns.
+  // Start a fresh cost/time pair on upgrade. Older chat totals have no
+  // corresponding presentation count and would overstate the hourly rate.
+  struct PlaybackMeter: Codable {
+    var frames: Int64 = 0
+    var replies = 0, unpriced = 0
+    var estimate = 0.0
+    var seconds: Double { Double(frames)/MixDeck.hz }
+    var hourly: Double? {
+      guard seconds >= 60, replies > 0, unpriced == 0 else { return nil }
+      return 3600 * estimate / seconds
+    }
+  }
+
+  struct Usage: Codable {
+    var playback: PlaybackMeter?
+    var started = Date()
+    var replies = 0, unpriced = 0, clips = 0, input = 0, cached = 0, written = 0
+    var estimate = 0.0, readUSD = 0.0, writeUSD = 0.0, outputUSD = 0.0
+    var shortened = 0, results = 0
+    mutating func add(_ event: DirectorMessage) {
+      if let size = event.delivery {
+        shortened += max(0,size.original-size.bytes)
+        results += size.bytes
+      }
+      guard let u = event.usage else { return }
+      if playback == nil { playback = PlaybackMeter() }
+      playback?.replies += 1
+      replies += 1
+      clips += u.audioSeconds ?? 0
+      if let t = u.tokens { input += t.input; cached += t.cached; written += t.written }
+      guard u.access == DirectorAccess.apiKey.rawValue, let cost = u.estimatedUSD,
+            let tokens = u.tokens, let provider = Provider(rawValue:u.provider),
+            let price = DescriptionUsage.Rate.standard(provider,model:u.model,input:tokens.input) else {
+        unpriced += 1
+        playback?.unpriced += 1
+        return
+      }
+      estimate += cost
+      playback?.estimate += cost
+      let amounts = price.components(tokens)
+      readUSD += amounts.read
+      writeUSD += amounts.write
+      outputUSD += amounts.output
+    }
+  }
+  @Published private(set) var usage: Usage
+  private static let usageKey = "djChatUsage.v1"
+  private var pendingFrames: Int64 = 0
+
+  // Each completion can cover just a few milliseconds. Aggregate before
+  // notifying SwiftUI or writing defaults, and drain the remainder on pause.
+  func presented(_ frames: Int) {
+    guard frames > 0 else { return }
+    pendingFrames += Int64(frames)
+    if pendingFrames >= Int64(10 * MixDeck.hz) { flushPlayback() }
+  }
+
+  func flushPlayback() {
+    guard pendingFrames > 0 else { return }
+    var meter = usage.playback ?? PlaybackMeter()
+    meter.frames += pendingFrames
+    pendingFrames = 0
+    usage.playback = meter
+    saveUsage()
+  }
+
+  func newChat() {
+    pendingFrames = 0
+    expected = nil
+    usage = Usage()
+    defaults.removeObject(forKey:Self.usageKey)
+  }
+  private func saveUsage() {
+    if let data = try? JSONEncoder().encode(usage) { defaults.set(data,forKey:Self.usageKey) }
+  }
+
   @Published private(set) var history: [DJWork]
   @Published private(set) var current: DJWork?
   @Published private(set) var opening: OpeningPlan?
@@ -115,8 +214,32 @@ struct DJWork: Identifiable, Codable {
     defaults.dictionary(forKey: Self.timingsKey) as? [String:[Double]] ?? [:]
   }
 
+  private var expected: (item: UUID, track: String, play: UUID?, enqueued: Date)?
+
+  func expectOpening(_ track: String, play: UUID?) {
+    guard let item = current, opening != nil else { return }
+    expected = (item.id,track,play,Date())
+  }
+
+  // An early start may present audio before the model has finished planning.
+  // A normal selection can present after this request has moved into history.
+  func firstOutput(_ play: UUID, track: String, at date: Date) {
+    guard let pending = expected, date >= pending.enqueued else { return }
+    guard date.timeIntervalSince(pending.enqueued) <= 60 else { expected = nil; return }
+    guard track == pending.track, pending.play == nil || pending.play == play else { return }
+    expected = nil
+    if let item = current, item.id == pending.item {
+      current?.firstOutputSeconds = date.timeIntervalSince(item.started)
+    } else if let i = history.firstIndex(where:{ $0.id == pending.item }) {
+      var recent = history
+      recent[i].firstOutputSeconds = date.timeIntervalSince(recent[i].started)
+      saveHistory(recent)
+    }
+  }
+
   func startOpening(_ profile: OpeningPlan.Profile, memory: URL?, starts: [Date]) {
     guard let item = current, item.kind == .listener else { return }
+    expected = nil
     let measured = timings[profile.key] ?? []
     opening = OpeningPlan(started:item.started,profile:profile,previous:measured)
     guard measured.count < 3, let memory, starts.count >= 3 else { return }
@@ -130,6 +253,12 @@ struct DJWork: Identifiable, Codable {
       guard let self, !Task.isCancelled, current?.id == item.id, let previous, previous.count >= 3 else { return }
       opening?.previous = previous
     }
+  }
+
+  func startedOpening(_ song: Song) {
+    endOpening(save:true)
+    current?.tracks = [song.title + " · " + song.artist]
+    playback("Opening record · " + song.title + " · Planning continues")
   }
 
   func preparingAudio() {
@@ -163,6 +292,7 @@ struct DJWork: Identifiable, Codable {
 
   init(_ defaults: UserDefaults) {
     self.defaults = defaults
+    usage = defaults.data(forKey:Self.usageKey).flatMap { try? JSONDecoder().decode(Usage.self,from:$0) } ?? Usage()
     receipts = defaults.stringArray(forKey:"playbackReceipts.v1") ?? []
     history = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([DJWork].self, from: $0) } ?? []
   }
@@ -174,6 +304,10 @@ struct DJWork: Identifiable, Codable {
     return { [weak self] message in
       guard let self, self.current?.id == id else { return }
       transcript(message)
+      if message.usage != nil || message.delivery != nil {
+        self.usage.add(message)
+        if message.usage != nil { self.saveUsage() }
+      }
       self.current?.record(message)
       self.opening?.receive(message)
     }
@@ -182,10 +316,14 @@ struct DJWork: Identifiable, Codable {
   func finish(_ selection: Selection? = nil, queued: [Song] = [], outcome: String? = nil) {
     endOpening(save:selection != nil && !queued.isEmpty && outcome == nil)
     guard var item = current else { return }
+    if selection != nil, outcome == nil, item.firstOutputSeconds != nil || expected?.item == item.id {
+      item.planSeconds = Date().timeIntervalSince(item.started)
+    }
+    saveUsage()
     current = nil
     item.update = selection?.activity ?? String((selection?.reason ?? "").prefix(450))
     item.plan = selection?.setPlan?.nonempty
-    item.tracks = queued.map { String([$0.title, $0.artist].filter { !$0.isEmpty }.joined(separator: " · ").prefix(180)) }
+    item.tracks += queued.map { String([$0.title, $0.artist].filter { !$0.isEmpty }.joined(separator: " · ").prefix(180)) }
     for take in selection?.auditions ?? [] {
       let p = take.mix.overlap
       if let loop = p.loop { item.steps.append(loop.title + " · " + loop.request.summary) }
@@ -193,7 +331,11 @@ struct DJWork: Identifiable, Codable {
       item.steps.append("DJ chose \(p.style.rawValue) · Out \(radioTime(take.mix.exit)) → In \(radioTime(p.entry))" + bass)
     }
     item.outcome = outcome
-    var recent = [item] + history.prefix(39)
+    saveHistory([item] + history.prefix(39))
+  }
+
+  private func saveHistory(_ items: [DJWork]) {
+    var recent = items
     // Keep the saved record small even after a long, tool-heavy session.
     while let data = try? JSONEncoder().encode(recent) {
       if data.count <= 256 * 1024 {
@@ -206,6 +348,7 @@ struct DJWork: Identifiable, Codable {
   }
 
   func clear() {
+    newChat()
     endOpening(save:false)
     defaults.removeObject(forKey:Self.timingsKey)
     current = nil

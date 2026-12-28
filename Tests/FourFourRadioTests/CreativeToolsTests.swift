@@ -164,6 +164,14 @@ struct CreativeToolsTests {
   }
 
   @Test @MainActor func chooseLocalVersionWithoutUploadingClips() async throws {
+    try await chooseVersion(listen:false)
+  }
+
+  @Test @MainActor func compareWithAudioOnlyOnTheNextRequest() async throws {
+    try await chooseVersion(listen:true)
+  }
+
+  @MainActor private func chooseVersion(listen:Bool) async throws {
     defer { try? FileManager.default.removeItem(at:f.root) }
     let a = try f.tone("a",70), b = try f.tone("b",95)
     let library = Catalog([a,b],memoryURL:f.root.appendingPathComponent("memory.sqlite"))
@@ -179,22 +187,31 @@ struct CreativeToolsTests {
       let input = try #require(body["input"] as? [Object])
       let prompt = try AstraPayload.developer(body)
       #expect(prompt.contains("compare_transitions") && prompt.contains("stem_moves") && prompt.contains("inspect_region"))
-      #expect(!String(decoding:data,as:UTF8.self).contains("audio_url"))
+      let clips = input.flatMap { $0["content"] as? [Object] ?? [] }.compactMap { $0["audio_url"] as? String }
+      let count = listen && requests == 2 ? 2 : 0
+      #expect(clips.count == count)
       func call(_ name: String, _ args: Object) throws -> Object {
         ["type":"function_call","name":name,"arguments":try Director.json(args),"call_id":UUID().uuidString]
       }
       let response: [Object]
       if requests == 1 {
         #expect(names.contains("compare_transitions") && names.contains("inspect_region"))
-        #expect(!names.contains("audition_transition") && !names.contains("rehearse_passage"))
+        #expect(names.contains("audition_transition") == listen)
+        #expect(names.contains("rehearse_passage") == listen)
         let variants: [Object] = [[:],["bass_in":0.85]]
         response = try [call("inspect_region",["id":"a","bars":1]),
-                        call("compare_transitions",["from":"a","to":"b","seconds":1,"variants":variants])]
+                        call("compare_transitions",["from":"a","to":"b","seconds":1,"variants":variants,
+                                                   "listen":listen] as Object)]
       } else {
         let answers = input.compactMap { $0["output"] as? String }.joined()
         #expect(answers.contains("mix-2") && answers.contains("low_dbfs") && answers.contains("bass_overlap_seconds"))
-        guard requests == 2 else { throw PlayerIssue("Unexpected request.") }
-        response = try [call("reply",["use_auditions":["mix-2"]])]
+        if listen && requests == 2 {
+          #expect(answers.contains("preview_gain_db") && answers.contains("\"seconds_left\":10"))
+          response = try [call("inspect_region",["id":"b","bars":1])]
+        } else {
+          guard requests == (listen ? 3 : 2) else { throw PlayerIssue("Unexpected request.") }
+          response = try [call("reply",["use_auditions":["mix-2"]])]
+        }
       }
       let result = try JSONSerialization.data(withJSONObject:["output":response,"usage":["input_tokens":320,"output_tokens":50]] as Object)
       return (result,HTTPURLResponse(url:request.url!,statusCode:200,httpVersion:nil,headerFields:nil)!)
@@ -203,8 +220,10 @@ struct CreativeToolsTests {
     head.song = a
     head.schedule = ScheduledMix(exit:5,overlap:.init(delay:0,entry:1,rate:1,seconds:4,matched:true,bassOut:0.35,bassIn:0.75,beats:8))
     let pick = try await director.select(catalog:library,instructions:[],notes:"",history:[],current:a,
-      excluded:["a"],playback:head,queued:[b],clipSeconds:0,mixPoints:true,dj:turn)
-    #expect(requests == 2 && pick.auditions.first?.mix.overlap.bassIn == 0.85)
+      excluded:["a"],playback:head,queued:[b],clipSeconds:listen ? 12 : 0,mixPoints:true,dj:turn)
+    let expectedRequests = listen ? 3 : 2
+    #expect(requests == expectedRequests)
+    #expect(pick.auditions.first?.mix.overlap.bassIn == 0.85)
     #expect(head.schedule?.overlap.bassIn == 0.75)
     let other = Director(provider:.anthropic,model:"test",key:"test",web:false)
     let tools = other.tools(allowed:nil,includeWeb:false,hasMemory:true,mixPoints:true,dj:turn)

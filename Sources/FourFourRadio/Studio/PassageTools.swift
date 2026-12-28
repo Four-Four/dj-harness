@@ -2,11 +2,27 @@ import Foundation
 import RadioBackend
 
 extension DeckPassage {
+  func credits(beat: Double, seconds: Int, monitor: PartMonitor?) -> [String] {
+    // Do not credit a muted record as music heard by the DJ. Earlier
+    // contributors to shared returns can still be present in the excerpt.
+    let endBeat = beat + Double(seconds)/self.beat
+    let heard = clips.enumerated().filter { i,clip in
+      guard monitor?.includes(i) != false, Double(clip.part.start) < endBeat else { return false }
+      return Double(clip.part.end) > beat || clip.part.shared == true
+    }
+    return Array(Set(heard.flatMap { $0.element.sample?.cut.trackIDs ?? [$0.element.song.id] })).sorted()
+  }
+
   static let brief = """
     You can also play four independent decks plus a dedicated polyphonic sampler (channel 5) on one beat clock. Decide what should stay audible as the lead changes. You might bring in a fragment of the next record early, let the old vocal answer it, or carry a rhythm across several records. If a drum loop has the kick you want, you can lower the main record’s low, let the drum layer carry the bass for a phrase, then hand it back using moves[].low. That is a musical option. Choose the timing and density yourself. An ordinary pair or a solo passage is fine when it serves the music.
 
+    On a recalled draft or based_on, edits:[{"part":2,"sample_key":"PAD","transpose":2}] can swap a sampler sound and shift its notes while preserving the part's timing, EQ and sends. Use either field independently.
+    On a non-lead part, answer:{"source":1,"min_beats":1,"floor":0.1} opens its fader in sustained gaps of deck 1's isolated stem or, for a full record, its cached vocal stem. Choose a single source part that spans the answer, up to 128 source beats. This reads the stem before fader and effects. Check first_gaps_beats and rehearse as needed. Use duck for a continuous level response.
     compose_passage builds a score without touching playback. For a solo effect you can use just one lead part. Each part (including a stem or loop) can automate filter, echo and reverb in moves at passage beat numbers, including fractional beats. Set echo_beats, feedback and decay_seconds on the part. For shared returns set shared:true on contributors, automate their echo/reverb sends, and control the common delay and room in bus. These tails can outlive any part until passage end. With duck on a target part, source is the actual channel number (1–5). For call and response, try ducking an answer from a vocal stem with band full, or let channel 5 trigger gentle kick ducking. You can rehearse and edit individual moves when listening is available. Its first lead is the live or a future record at cue_seconds. Beat 0 starts there. Parts can start and stop anywhere in the passage. Only lead_beat changes the track shown and continued in the queue. A repeated ID, sample, loop or cached stem can play underneath without taking a queue slot. The last lead continues from where you leave it. Queue the lead IDs in order. Respect protected passages. Use next_start to chain arrangements. In compose_passage it describes the last lead of that draft. In deck_status it follows the live and scheduled chain. For that id, earliest_cue_seconds and earliest_downbeat_seconds are the first usable beat and bar in the source after release and tempo recovery. Choose either or a later phrase. Allow preparation time on a moving lead. Refresh deck_status if needed.
 
+    window_check automatically re-renders the most recent cached full-mix check on a based_on revision, including effect tails. It measures only that excerpt locally. Choose a different beat or listen again if the edits warrant it.
+    possible_gaps flags two or more beats with no open source or sampler hit, before effect tails. Check unintended gaps. Intentional rests are fine.
+    tuning_checks flag larger pitch and timing changes, including inside patterns. layer_checks suggest beats to inspect from faders and source types alone. A gated pad may rest there. Check the busiest sustained section as well as the switch. check_handoff and rehearse_passage accept solo_parts or mute_parts (1-based part numbers, including individual pads). Compare the same beat with and without a suspect part. The local midrange report measures overlap before shared returns, not musical compatibility. On a draft use remove_parts to drop just the competing layers.
     handoff_checks flag possible competing drum parts from the score. Percentages are settings. Omitted EQ bands are 100%, omitted filter is 0. Only the listed source → target routes apply at that beat. Check the actual switch with check_handoff (local, no audio upload) or a rehearsal covering both sides. rendered_attacks measures abrupt rises after processing. Other instruments can register too. Use it to locate suspect beats, never as proof of a clean mix or a double kick.
 
     For an existing queue, schedule_passage as soon as ready, before further research. For new leads, include use_passages with choose_tracks. Drafts expire after the turn. Use compose_passage save_as to keep a named arrangement in this chat, even without scheduling. You can rehearse any known anchor independently of the live queue. Later recall by name with full:true or replace decks (including the lead) and recheck the timing. Only schedule if it now fits. A proposed or scheduled mix may be superseded. Use the player's playback receipts for claims about what actually played. If a cue passes, revise it or leave playback alone.
@@ -27,7 +43,7 @@ extension DeckPassage {
         "cue_seconds":["type":"number","minimum":0,"description":"In the original recording, snapped to nearest beat when synced."] as Object,
         "lead_beat":["type":"integer","minimum":0,"description":"Optional queue lead change. Synced full records only, once per ID. First lead starts at 0. Keep each through the next lead and last through the end."] as Object,
         "loop_beats":["type":"integer","minimum":1,"maximum":64] as Object,
-        "stem":["type":"string","enum":["vocals","drums","instruments","bass"]] as Object,
+        "stem":["type":"string","enum":StemSet.parts] as Object, "stem_set":["type":"string"],
         "sync":["type":"boolean","description":"Default true. Pitch locked within ±6%. False plays a texture at native speed and exact cue."],
         "advance_ms":["type":"number","minimum":-50,"maximum":50,"description":"Positive plays earlier. Omit for first lead."] as Object,
         "moves":["type":"array","maxItems":32,"items":move,
@@ -35,6 +51,7 @@ extension DeckPassage {
       ]
     fields["stem_moves"] = StemMove.schema
     fields["duck"] = Duck.schema(pair:false)
+    fields["answer"] = PhraseAnswer.schema
     fields["shared"] = ["type":"boolean"]
     fields["sampler"] = SamplePattern.schema
     fields.merge(TransitionFX.settings) { old,_ in old }
@@ -49,17 +66,25 @@ extension DeckPassage {
 extension Director {
   func passageTools(audio: Bool, live: Bool, stems: Bool = false) -> [Object] {
     let id: Object = ["type":"string"]
+    let excerpt: Object = ["passage":id,"beat":["type":"number","minimum":0] as Object,
+      "seconds":["type":"integer","minimum":1,"maximum":12] as Object,
+      "solo_parts":PartMonitor.schema,"mute_parts":PartMonitor.schema]
     var tools = [
       sampleTool(audio:audio), grooveboxTool(),
-      tool("check_handoff","Measure a prepared passage locally. Start a few beats before the handoff. Returns the same attack measurements as rehearsal without sending audio. No change to playback.",
-        ["passage":id,"beat":["type":"number","minimum":0] as Object,"seconds":["type":"integer","minimum":1,"maximum":12] as Object],
+      tool("check_plan","Dry run of proposed lead order, use_passages, use_auditions and final mix_intents. Include the outgoing lead. Checks cue conflicts and tempo recovery between choices. Does not check the live clock, reserve decks or change playback.",
+        ["order":["type":"array","items":id,"maxItems":DJTurn.maxTracks+1] as Object,
+         "use_passages":["type":"array","items":id] as Object,
+         "use_auditions":["type":"array","items":id] as Object,
+         "mix_intents":["type":"array","items":["type":"object"],"description":"Same directions as choose_tracks."] as Object],["order"]),
+      tool("check_handoff","Measure a prepared passage locally. Start a few beats before the handoff. Returns attacks and prominent midrange parts without sending audio. Optional solo_parts or mute_parts by 1-based part number. No change to playback.",
+        excerpt,
         ["passage","beat","seconds"]),
-      tool("layer_sources","Find library samples, acapellas, tools or stems by query or tempo. Supply known ids to inspect cached stems for those recordings. Use special material as layers only.",
-           ["query":id,"bpm":["type":"number"],"ids":["type":"array","items":id,"maxItems":12] as Object],[]),
-      tool("compose_passage","Prepare parts with resolved cues. Revise based_on with edits by part (1-based position in that draft). move merges controls at beat or inserts. remove_move deletes by beat. Set duck on the target part to replace its route or remove_duck:true to clear it. Or send replacement parts by deck and optional remove_decks. Revisions return changed parts and next_start. full returns all timing and controls. based_on + full alone reads the draft.",
+      layerSourcesTool,
+      tool("compose_passage","Prepare parts with resolved cues. Revise based_on with edits by part (1-based position in that draft). move merges controls at beat or inserts. remove_move deletes by beat. Set duck on the target part to replace its route or remove_duck:true to clear it. Or send replacement parts by deck and optional remove_decks. Use remove_parts on non-leads or replace_part with one replacement sampler to leave other pads intact. Revisions return changed parts and next_start. full returns all timing and controls. based_on + full alone reads the draft.",
            ["parts":DeckPassage.partsSchema,"bus":SharedFX.schema,
             "save_as":["type":"string","maxLength":48,"description":"Keep a copy under this name. Replaces the same name. Latest 16 in this chat."] as Object,
             "recall":["type":"string","description":"Use a saved arrangement as base instead of based_on. May supply replacement parts or edits."],
+            "remove_parts":PartMonitor.schema,"replace_part":["type":"integer","minimum":1,"maximum":24] as Object,
             "based_on":id,"edits":PassageDraft.editsSchema,"full":["type":"boolean"],
             "chat_cues":MixChat.schema,"remove_decks":["type":"array","items":["type":"integer"]] as Object],[])
     ]
@@ -69,13 +94,13 @@ extension Director {
       "passage":string,"beat":number,"audition_id":string,"offset_seconds":number]
     if audio { review["listen"] = ["type":"boolean"] }
     tools.append(tool("review_performance","No arguments lists recent master bounds and 10 recordings per offset. Supply seconds for actual presented audio, ending now or at start_seconds + seconds. Recording ID alone lists track changes and times. Add seconds and start_seconds to review that recording. Compare with a passage at beat or audition_id at offset_seconds. For the last played passage, specifying beat without a start time aligns recent audio to that beat. Local measurements by default.",review,[]))
-    tools.append(tool("repertoire","Persistent per library, across models and chats. Search query with optional offset. Save name + passage, audition_id or sample key (add bpm for groove). Recall by item to prepare a fresh draft, pair or pad. Annotate replaces supplied notes, feedback or adapt fields.",
+    tools.append(tool("repertoire","Persistent per library, across models and chats. Search query with optional offset. Save name + passage, audition_id or sample key. With key, groove_only:true saves reusable rhythm without audio. Include bpm for cuts in seconds. Pass the resulting item straight to a groovebox lane. Recall by item to prepare a fresh draft, pair or pad. Annotate replaces supplied notes, feedback or adapt fields.",
       ["action":["type":"string","enum":["search","save","recall","annotate"]] as Object,
        "query":string,"offset":["type":"integer"],"item":string,"name":string,"passage":string,
-       "audition_id":string,"key":string,"bpm":number,"notes":string,"feedback":string,"adapt":string],[]))
+       "audition_id":string,"key":string,"bpm":number,"groove_only":["type":"boolean"],"band":GrooveBand.schema,"notes":string,"feedback":string,"adapt":string],[]))
     if audio {
-      tools.append(tool("rehearse_passage","Hear the combined decks starting at beat. Try another passage at the same beat to compare. Uses the shared clip allowance.",
-        ["passage":id,"beat":["type":"number","minimum":0] as Object,"seconds":["type":"integer","minimum":1,"maximum":12] as Object],
+      tools.append(tool("rehearse_passage","Hear the combined decks starting at beat. Optional solo_parts retains duck triggers, mute_parts also silences their triggers. 1-based draft parts. Uses the shared clip allowance.",
+        excerpt,
         ["passage","beat","seconds"]))
     }
     if live {
@@ -110,6 +135,8 @@ final class PassageStudio {
     self.bank = bank
   }
 
+  let rehearsals = RehearsalChecks()
+  let recordingIndex = PerformanceLog.IndexCache()
   var drafts = [String:DeckPassage]()
   var sources = Set<String>()
   private let prefix = String(UUID().uuidString.prefix(6))
@@ -135,7 +162,11 @@ final class PassageStudio {
     return ["sources":records.map { song -> Object in
       var row = song.djSummary
       row["material"] = library.material[song.id]?.rawValue ?? "recording"
-      row["cached_stems"] = StemSeparationService.radioStems(for:song.url).keys.sorted()
+      let files = RadioStems.available(song.url)
+      row["cached_stems"] = files.keys.sorted()
+      let sets = StemSet.list(song.url)
+      if !sets.isEmpty { row["stem_sets"] = sets }
+      row["separation"] = RadioStems.method(files)
       return row
     }]
   }
@@ -153,11 +184,35 @@ final class PassageStudio {
       throw PlayerIssue("Choose one saved phrase by name from sample_bank or a current draft ID with based_on.")
     }
     if let original = recalled?.draft ?? (args["based_on"] as? String).flatMap({ drafts[$0]?.draft }) {
-      if let changes = args["edits"] {
+      if let raw = args["replace_part"] {
+        guard let i = try? JSONDecoder().decode(Int.self,from:JSONSerialization.data(withJSONObject:raw,options:.fragmentsAllowed)),
+              (1...original.parts.count).contains(i), original.parts[i-1].sampler != nil,
+              rows.count == 1, rows[0]["sampler"] != nil, args["remove_parts"] == nil,
+              args["edits"] == nil, args["remove_decks"] == nil else {
+          throw PlayerIssue("Use replace_part on one existing sampler and supply exactly one complete channel 5 part.")
+        }
+        draft = original
+        draft.parts[i-1] = try JSONDecoder().decode(PassageDraft.Part.self,from:JSONSerialization.data(withJSONObject:rows[0]))
+      } else if let raw = args["remove_parts"] {
+        guard args["edits"] == nil, args["remove_decks"] == nil, rows.isEmpty,
+              let selected = try PartMonitor.read(["mute_parts":raw],count:original.parts.count),
+              original.leads.allSatisfy({ selected.includes($0) }) else {
+          throw PlayerIssue("Use remove_parts alone on a draft. Only remove non-lead layers.")
+        }
+        draft = original
+        draft.parts = original.parts.enumerated().compactMap { selected.includes($0.offset) ? $0.element : nil }
+      } else if let changes = args["edits"] {
         guard let edits = changes as? [Object], rows.isEmpty, args["remove_decks"] == nil else {
           throw PlayerIssue("Use edits alone or replace decks.")
         }
-        draft = try original.edited(edits)
+        guard edits.count <= 64 else { throw PlayerIssue("Use at most 64 edits.") }
+        var padsByKey = [String:RadioSampleBank.Cut]()
+        for edit in edits {
+          if let key = edit["sample_key"] as? String {
+            padsByKey[key] = try await pad(key,library:library,active:active).cut
+          }
+        }
+        draft = try original.edited(edits,substitutions:padsByKey)
       } else {
         guard args["parts"] != nil || args["remove_decks"] != nil || args["chat_cues"] != nil || args["bus"] != nil || args["save_as"] != nil || recalled != nil else {
           throw PlayerIssue("Supply edits, replacement parts or full to read the score.")
@@ -167,7 +222,7 @@ final class PassageStudio {
         draft = PassageDraft(parts:original.parts.filter { !remove.contains($0.deck) } + replacement,bus:original.bus)
       }
     } else {
-      guard args["edits"] == nil, args["based_on"] == nil else { throw PlayerIssue("Edits require based_on.") }
+      guard args["edits"] == nil, args["remove_parts"] == nil, args["replace_part"] == nil, args["based_on"] == nil else { throw PlayerIssue("Edits require based_on.") }
       draft = try PassageDraft.decode(rows)
     }
     if let bus = args["bus"] {
@@ -226,19 +281,30 @@ final class PassageStudio {
     return try await withTaskCancellationHandler(operation:{ try await job.value },onCancel:{ job.cancel() })
   }
 
-  func runs(_ raw: Any?) async throws -> [PassagePlayer] {
+  func plans(_ raw: Any?) throws -> [DeckPassage] {
     guard let raw else { return [] }
     guard let names = raw as? [String], names.count <= 4 else { throw PlayerIssue("Choose up to four passage IDs.") }
     let plans = names.compactMap { drafts[$0] }
     guard plans.count == names.count, Set(plans.map { $0.first.song.id }).count == names.count else {
       throw PlayerIssue("Use prepared passages with different starting records.")
     }
-    return try await Self.prepare { try plans.map(PassagePlayer.init) }
+    return plans
+  }
+
+  func runs(_ raw: Any?) async throws -> [PassagePlayer] {
+    try await prepareRuns(plans(raw))
+  }
+
+  func prepareRuns(_ plans: [DeckPassage]) async throws -> [PassagePlayer] {
+    guard !plans.isEmpty else { return [] }
+    let runs = try await Self.prepare { try plans.map(PassagePlayer.init) }
+    for run in runs { run.references = rehearsals.references(for:run.score) }
+    return runs
   }
 }
 
 extension PassageStudio {
-  func stemRequests(_ ids: [String], jobs: RadioStems, checkOnly: Bool, library: Catalog, active: [String:Song],
+  func stemRequests(_ ids: [String], jobs: RadioStems, checkOnly: Bool, set: StemSet? = nil, original: Bool = false, library: Catalog, active: [String:Song],
                     known: (String)->Bool) async throws -> [String:String] {
     guard !ids.isEmpty, Set(ids).count == ids.count else { throw PlayerIssue("Supply distinct recording IDs.") }
     // A stale lookup must not hide the live clock or other readiness results.
@@ -255,13 +321,16 @@ extension PassageStudio {
     }
     for song in songs {
       try Task.checkCancellation()
-      results[song.id] = await jobs.request(song,checkOnly:checkOnly)
+      results[song.id] = await jobs.request(song,checkOnly:checkOnly,set:set,original:original)
     }
     return results
   }
 
   func perform(_ name: String, args: Object, dj: DJTurn, library: Catalog, active: [String:Song],
                allowance: Int, known: (String)->Bool) async throws -> (String,AudioComparison.Passage?) {
+    if name == "compare_stems" {
+      return try await compareStems(args,library:library,active:active,allowance:allowance,known:known)
+    }
     if name == "revise_passage" {
       return (try await revise(args,dj:dj,library:library,active:active,known:known),nil)
     }
@@ -274,10 +343,24 @@ extension PassageStudio {
       return (try await groovebox(args,library:library,active:active),nil)
     }
     if name == "sample_bank" {
-      return try await samples(args,library:library,active:active,allowance:allowance,known:known)
+      let result = try await samples(args,library:library,active:active,allowance:allowance,known:known)
+      if args["stem"] != nil, args["stem_set"] == nil, let id = args["id"] as? String, let song = active[id] ?? library.byID[id] {
+        await dj.stems?.upgradeCached([song])
+      }
+      return result
     }
     if name == "layer_sources" {
-      return (try Director.json(sourceInfo(args,library:library,known:known)),nil)
+      if args["stem"] != nil {
+        let search = try StemSearch.parse(args) { known($0) || sources.contains($0) }
+        let page = try await Self.prepare { try search.search(library,active:active,cache:library.analysisCache?.directory) }
+        let rows = page["sources"] as? [Object] ?? []
+        sources.formUnion(rows.compactMap { $0["id"] as? String })
+        return (try Director.json(page),nil)
+      }
+      if ["bars","offset","limit","genre","key"].contains(where:{ args[$0] != nil }) {
+        throw PlayerIssue("Supply stem to search ready phrases by key, genre, bars or page.")
+      }
+      return (try Director.json(sourceInfo(args,library:library,known:{ known($0) || sources.contains($0) })),nil)
     }
     if name == "compose_passage" {
       let base = (args["based_on"] as? String).flatMap { drafts[$0] }
@@ -289,6 +372,13 @@ extension PassageStudio {
         score = try await compose(args,library:library,active:active,known:known)
       }
       var details = try score.report(basedOn:base,full:full)
+      if let base { details["window_check"] = try await rehearsals.verify(score,base:base) }
+      let gaps = score.possibleGaps
+      if !gaps.isEmpty { details["possible_gaps"] = gaps }
+      let layers = score.layerChecks
+      if !layers.isEmpty { details["layer_checks"] = layers }
+      let tuning = score.tuningChecks
+      if !tuning.isEmpty { details["tuning_checks"] = tuning }
       let checks = score.handoffChecks
       if !checks.isEmpty { details["handoff_checks"] = checks }
       details["saved_as"] = args["save_as"] as? String
@@ -338,20 +428,21 @@ extension PassageStudio {
       throw PlayerIssue("Check draft ID, start beat, length and remaining music clip allowance.")
     }
     let beat = position.doubleValue
-    let (report,audio) = try await Self.prepare { () -> (Object,Object?) in
-      let start = Int((beat*score.beat*MixDeck.hz).rounded())
-      let review = AttackReview(start:start,count:seconds*Int(MixDeck.hz),period:score.beat*MixDeck.hz)
-      let pcm = try PassagePlayer.excerpt(score,beat:beat,seconds:seconds,review:review)
-      return (review.report,local ? nil : try AudioComparison.encode(pcm,seconds:seconds))
-    }
+    let monitor = try PartMonitor.read(args,count:score.clips.count)
+    let take = try await rehearsals.take(score,beat:beat,seconds:seconds,monitor:monitor)
+    let report = take.attacks, midrange = take.layers
+    let audio = local ? nil : try AudioComparison.encode(take.pcm,seconds:seconds)
     var result: Object = ["passage":key,"beat":beat,"seconds":seconds,"rendered_attacks":report]
+    result["midrange"] = midrange
+    if let monitor { result[monitor.field] = monitor.parts.sorted() }
     guard let audio else { return (try Director.json(result),nil) }
     result["seconds_left"] = allowance-seconds
     result["clip"] = "next reply"
-    let ids = Array(Set(score.clips.flatMap { $0.sample?.cut.trackIDs ?? [$0.song.id] })).sorted()
-    let label = "\(score.summary) · \(seconds)s from beat \(beat)"
+    let ids = score.credits(beat:beat,seconds:seconds,monitor:monitor)
+    let selection = monitor.map { " · \($0.field) \($0.parts.sorted())" } ?? ""
+    let label = "\(score.summary) · \(seconds)s from beat \(beat)" + selection
     let clip = AudioComparison.Passage(label:label,display:label,seconds:seconds,part:audio,
-      trackIDs:ids,evidence:"Passage rehearsal \(key), beat \(beat), \(seconds)s")
+      trackIDs:ids,evidence:"Passage rehearsal \(key), beat \(beat), \(seconds)s" + selection)
     return (try Director.json(result),clip)
   }
 }

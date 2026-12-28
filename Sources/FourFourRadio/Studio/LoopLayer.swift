@@ -184,24 +184,25 @@ struct LoopLayer: Sendable {
     }
     let anchor = attackMS-report.exitShiftMS
     let cue = g[i].time+(attack-rate*anchor)*0.001
-    guard cue >= 0, cue+span+0.02 < deck.duration,
-          !song.mixIntent.protected.contains(where:{$0.overlaps(cue..<(cue+span+0.02))}) else {
+    guard cue >= 0, cue+span <= deck.duration,
+          song.mixIntent.permitsSample(from:cue,to:cue+span) else {
       throw PlayerIssue("Loop exceeds the usable recording. Try a different downbeat.")
     }
     try deck.seek(cue)
+    deck.confineLoop(from:cue,duration:span)
     deck.speed = rate
     deck.beatLock = BeatLock(first:anchor*MixDeck.hz/1000,period:duration*MixDeck.hz/Double(n))
     let period = duration*MixDeck.hz
-    let count = Int(period.rounded()), seam = 240
+    let count = Int(period.rounded())
     var frames = [SIMD2<Float>]()
-    frames.reserveCapacity(count+seam)
+    frames.reserveCapacity(count)
     let swap = request.bassSwap.map { LoopBassSwap($0,bars:bars) }
     var bass = [SIMD2<Float>]()
-    if swap != nil { bass.reserveCapacity(count+seam) }
+    if swap != nil { bass.reserveCapacity(count) }
     var bands = request.bands
     if swap != nil { bands.x = 0 }
     var eq = PerformanceEQ()
-    for i in 0..<(count+seam) {
+    for i in 0..<count {
       if i%4096 == 0 { try Task.checkCancellation() }
       let (l,r) = try deck.sample()
       let raw = SIMD2(l,r)
@@ -211,16 +212,8 @@ struct LoopLayer: Sendable {
       // swaps. No filter reset or extra file read at either handover.
       if swap != nil { bass.append((raw-filtered.cut)*request.bands.x) }
     }
-    // Blend the continuation into the loop head without shortening its period.
-    func closeSeam(_ samples: inout [SIMD2<Float>]) {
-      for i in 0..<seam {
-        let f = Float(0.5-0.5*cos(.pi*Double(i)/Double(seam)))
-        samples[i] = samples[count+i]*(1-f)+samples[i]*f
-      }
-      samples.removeLast(seam)
-    }
-    closeSeam(&frames)
-    if swap != nil { closeSeam(&bass) }
+    LoopEdge.close(&frames)
+    if swap != nil { LoopEdge.close(&bass) }
     // Keep the fader up for the bass window, even on a 64-bar mix.
     // At the loop edges retain only a short, click-free fade.
     let start = Double(request.fromBar)/Double(bars), end = Double(request.untilBar)/Double(bars)

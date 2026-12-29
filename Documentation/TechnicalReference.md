@@ -52,6 +52,7 @@ Source — [Package.swift](../Package.swift), [Station](../Sources/FourFourRadio
 
 - [15. Research, clips and cost controls](#15-research-clips-and-cost-controls)
 - [16. Build, test and extend](#16-build-test-and-extend)
+  - [Optional stem separation](#optional-stem-separation) · [Model choices](#alternative-separators-on-apple-silicon) · [Upgrade older stems](#upgrade-older-stems)
 - [17. Fault isolation](#17-fault-isolation)
 
 **API reference**
@@ -183,6 +184,8 @@ Source — [PassageIndex](../Sources/FourFourRadio/Library/PassageIndex.swift), 
 | `use_auditions` | Select returned versions for adjacent pairs. Use at most eight IDs and one version per incoming recording. |
 | `use_passages` | Schedule up to four prepared arrangements in lead order. Avoid assigning a pair and a passage to the same handover. |
 
+When you ask to start a set, the DJ can call `start_opening` with one library ID and plan the next records while the opener plays. For a layered opening it can prepare the whole passage first. The tool can replace a paused set. It is unavailable while music is playing.
+
 ### Constrain a transition
 
 This example keeps A’s section from 98 to 112 seconds clear, starts its exit no earlier than 120 seconds and requires the mix to finish by 176 seconds. B must enter at or after 16 seconds in its own source.
@@ -207,7 +210,7 @@ A pair is an outgoing and an incoming recording. The planner chooses an exit in 
 | Operation | Result and cost |
 | --- | --- |
 | `preview_transition` | Estimates placement from available analysis for `from` and `to`. It does not change the queue. |
-| `compare_transitions` | Renders two to four alternatives locally. Reports measurements for 1–12 seconds per version. No audio upload. |
+| `compare_transitions` | Renders two to four alternatives locally. Measures 1–12 seconds per version. Add `listen:true` to request audio when enabled. |
 | `audition_transition` | Renders a chosen excerpt and returns a listening clip on a compatible connection. It spends clip seconds. |
 | `choose_tracks` or `reply` | Selects the returned version with `use_auditions`. The player checks the pair and available time again. |
 
@@ -223,6 +226,8 @@ A pair is an outgoing and an incoming recording. The planner chooses an exit in 
 Use a common `offset_seconds` to isolate the effect of a change. For one audition, `based_on` refers to a version delivered earlier in the same turn. Keep the returned ID. Repeating the settings on a later turn may produce a different result.
 
 `weave` brings in high percussion early. `relay` moves the lead before the drums. `breakaway` leaves a gap in the low end. `blend` uses a gradual exchange. `bass_out` and `bass_in` are fractions of the overlap. The outgoing low end must clear by the time the incoming bass starts to return.
+
+With `"listen":true`, the example uses eight seconds of clip allowance. The Mac matches the RMS levels of the mono previews. The measurements and live mix retain their original levels. If any version fails or cannot provide usable audio, the app withholds the entire group of clips.
 
 A positive rendered timing gap means the incoming attacks are late. An audition can test `advance_ms` between −15 and +15. Check the attacks after processing. Bass EQ can leave a second kick’s attack audible. An active sidechain alone cannot establish that the handover is clean.
 
@@ -247,6 +252,14 @@ A passage has 1–24 parts and lasts at most 768 beats or six minutes, whichever
 The first lead starts at beat zero. Each lead must last through the next lead change. The last lead must cover the end. A lead must be a synced, unlooped full recording. Each lead ID can appear once as lead. Its stems may still be automated.
 
 A synced part must stay within 0.94–1.06 of native speed and within 25 ms of its projected grid. For a free-running layer, `sync:false` uses the requested source cue and native speed. A loop spans 1–64 beats and must fit at least once. The total loop material before repetition cannot exceed 120 seconds.
+
+Use `check_plan` to validate the track order, cues and timing together before changing the queue. Include the outgoing track and use IDs returned in the current turn.
+
+```json
+{"order":["a","b","c"],"use_passages":["draft-1"],"use_auditions":["mix-2"],"mix_intents":[{"id":"b","play_through":94}]}
+```
+
+The check flags incompatible cues, duplicate exits, missing leads and insufficient time for tempo recovery. Playback continues during the check. Read `deck_status` for the latest position.
 
 Source — [DeckPassage](../Sources/FourFourRadio/Studio/DeckPassage.swift), [PassageTools](../Sources/FourFourRadio/Studio/PassageTools.swift), [PassagePlayer](../Sources/FourFourRadio/Studio/PassagePlayer.swift).
 
@@ -362,11 +375,25 @@ The initial DJ context and `deck_status` with `compact:true` or a nonempty list 
 
 The optional MLX worker starts with an isolated Python environment and a macOS sandbox. It receives staged audio, no credentials and no network access. The job folder is its only writable data directory. If the sandbox cannot start, the job fails. Cancellation, exhaustion or a 15-minute timeout requests termination. An unresponsive worker gets two seconds to exit before forced termination. The installer uses separate hash lists for runtime and build dependencies.
 
-Use `layer_sources` with a stem to search prepared windows. Keep the returned track ID, `stem_set` and cue together. `compare_stems` accepts two to six choices and a duration of 0.1–8 seconds. Listening is optional. The [setup guide](../README.md#optional-stem-separation) covers separately installed models, versioned storage and the upgrade utility.
+Use `layer_sources` with a stem to search prepared windows. Keep the returned track ID, `stem_set` and cue together. `compare_stems` accepts two to six choices and a duration of 0.1–8 seconds. Listening is optional. The [setup guide](#optional-stem-separation) covers separately installed models, versioned storage and the upgrade utility.
 
 A part with `stem:"vocals"` plays an isolated source. A full-record part with `stem_moves` can control drums, bass, vocals and instruments independently on the same deck. It needs all four aligned files. Separate lanes follow the original pitch-lock splice and loop seam. With all stem levels at 1 the deck uses the original recording. Only the changes require separated audio.
 
 In a pair audition, a third-deck loop uses a distinct recording, four or eight beats and a verified automatic overlap of at least eight bars. The loop needs a suitable grid, a usable attack estimate and enough source material outside protected sections. Use a passage for independent deck parts.
+
+### Find and compare prepared stems
+
+To look for two bars of piano, call `layer_sources`. Each page checks six tracks by default. Follow `next_offset` even if a page has no matches. With a known track ID, pass `ids` to find up to three windows in that track. Search uses existing stems and runs locally.
+
+```json
+{"stem":"piano","bars":2,"bpm":125,"genre":"house","limit":6}
+```
+
+Use `cue_seconds` for the bar boundary or `first_active_s` to locate an attack. To compare two performances with `compare_stems`, substitute the returned IDs, stem versions and source times below. Add `"listen":true` to receive one six-second comparison clip.
+
+```json
+{"seconds":3,"choices":[{"id":"A","stem":"piano","stem_set":"version-A","start_seconds":32},{"id":"B","stem":"piano","stem_set":"version-B","start_seconds":96}]}
+```
 
 ### Capture and trigger a sample
 
@@ -436,6 +463,20 @@ Use an ID returned by the listing. The example measures seconds 42–48 of the r
 
 A review reports levels and up to 12 control snapshots across the interval. `difference_rms_dbfs` measures the sample difference from a reference. A small timing offset alone can increase that difference. A missing recording, changed file or protected interval can prevent review.
 
+### Check a rehearsal against playback
+
+After `rehearse_passage`, the Mac keeps up to four full-mix excerpts for this planning turn. Revising a passage with `based_on` checks the latest rehearsed window at the same beat and duration. The `window_check` result reports what changed in that excerpt. Solo and muted checks stay separate. A new tempo or a shorter arrangement may require a new window.
+
+For scheduled passages and pair transitions selected with `use_auditions`, the Mac compares completed stereo output with the matching rehearsal before speaker volume. **Activity → Master signal** and `review_performance` show the results. A common timing offset measures movement of the entire mix, up to 10 ms in either direction. It cannot identify a late kick on one deck. A match means the rendered mix followed the rehearsal. It cannot establish musical quality or verify the speaker output.
+
+### Review a recording
+
+Pause playback and open **Window → Recordings** (Shift-Command-R). Choose **Lead changes** or drag the slider. **Scan levels** checks the recording locally for level changes and quiet gaps. It compares two seconds either side of each point, looking for changes of 5 dB overall or 8 dB below 130 Hz. Choose **Levels** to preview a change.
+
+**Review with DJ** sends the chosen point to the model for investigation. It can request permitted audio excerpts and save observations. This uses the DJ budget. Resuming playback stops the review.
+
+For text-only review across sets, open **Activity → Set reviews → Review past sets**. Work starts with the newest set. Pause and resume from the last saved batch. **Review new mixes automatically** is on by default. It yields to listener requests and queue refills.
+
 ### Set notes
 
 `handwritten_set_notes` finishes a listener turn by creating a PDF from the recorded cues. Add optional text of up to 48 characters per cue. The output folder is `~/Music/DJ Harness Set Notes`.
@@ -498,6 +539,10 @@ For supported priced connections the default policy estimates US$2 per rolling h
 
 Request-based research uses a separate listener grant. `suggested_requests` proposes an amount. The user grants it. The balance is held in memory. Local-only mode prevents paid DJ work.
 
+**Activity → Chat usage** shows estimated input, output and cache costs. Cost per hour of music uses completed playback time, excluding pauses and auditions. The budget uses elapsed clock time. New Chat clears the display and keeps the rolling budget.
+
+If a metered call returns `identical_to_local_result`, pass its `local_result` number to `read_result` to recover the full JSON during that turn. The local buffer holds up to 48 reports or 2 MB.
+
 Source — [DJSpending](../Sources/FourFourRadio/Director/DJSpending.swift), [DJResearchBudget](../Sources/FourFourRadio/Director/DJResearchBudget.swift), [AudioComparison](../Sources/FourFourRadio/Director/AudioComparison.swift), [SetReview](../Sources/FourFourRadio/Library/SetReview.swift).
 
 ## 16. Build, test and extend
@@ -517,7 +562,67 @@ The build script creates a locally signed app under `dist`, verifies its signatu
 
 An audio folder or rekordbox XML works without a database key. Direct `master.db` access uses a locally supplied key in Keychain and a read-only transaction. Re-export XML to the same path before re-syncing it.
 
-The standalone package includes a Demucs worker. Supply its Python runtime and model separately. Select the installation in Settings or set `DJ_HARNESS_DEMUCS` to the runtime directory. Precomputed stems can sit beside `Track.wav` in `Track.stems` as `drums.wav`, `bass.wav`, `vocals.wav` and `instruments.wav`.
+### Optional stem separation
+
+Expand **Settings → Music source → Stem processing and storage** for space used in the optional separator cache. The counts include complete sets at the current model revisions. The space total also includes older versions and incomplete files. Select **Refresh** during a batch upgrade.
+
+The Mac can create four aligned stems with a local installation of Demucs-MLX. The app works without it. For a song such as `Orbit.wav`, you can also provide `Orbit.stems/` alongside the track with vocals.wav, instruments.wav, drums.wav and bass.wav. The folder scanner skips those directories.
+
+The tested worker uses Apple Silicon, macOS 15 or later, Python 3.12 and Demucs-MLX 1.4.6. Use **Settings → Music source → Demucs → Choose installation** to select the prepared runtime folder. Alternatively put it in `~/Library/Application Support/DJ Harness/Demucs` or set the `DJ_HARNESS_DEMUCS` environment variable to its absolute path when launching the executable. Select a trusted installation. The worker runs its Python interpreter.
+
+    Demucs/
+      python/bin/python3
+      model/htdemucs.safetensors
+      model/htdemucs_config.json
+
+The tested Python environment also contained mlx 0.31.2, mlx-metal 0.31.2, mlx-audio-io 1.3.11, mlx-spectro 0.2.4, numpy 2.5.3, scipy 1.17.1, packaging 26.3 and tqdm 4.70.0. Supply the HTDemucs model in the MLX format. Check the two expected file digests in [DemucsWorker.py](../Sources/RadioBackend/DemucsWorker.py). A plain PyTorch checkpoint or a command on the shell search path is insufficient. The app does not download an interpreter or weights during playback.
+
+To test an installation, run the build with the environment variable set. The self-test creates four stems from generated audio and checks their frame counts. The worker also checks that the sum of all four stems reproduces the input. If the installation is absent, the DJ can still play complete tracks and precomputed stems.
+
+When the DJ requests stems, [RadioStems](../Sources/FourFourRadio/Studio/RadioStems.swift) runs one job at a time. Playback continues while the worker prepares the files. The app publishes the result only after validation and reuses it for an unchanged track. Quit the app before clearing `~/Library/Caches/DJ Harness/Stems` to reclaim space.
+
+#### Alternative separators on Apple Silicon
+
+Under **Stem processing and storage**, choose **Local separation per hour**. The default is 15 minutes. Choose Off to use cached stems only. The allowance covers station jobs, including failed attempts and time waiting for the cache lock. The separate Stem Upgrade app and model spending have their own controls.
+
+The optional worker runs under a macOS sandbox with no network access. It reads the staged audio, its code, the runtime and model files. It writes to a temporary job directory. If macOS cannot start the sandbox, separation stops. The installer uses a network connection to download the pinned packages and models. Python runtime and build dependencies have separate version and hash lists in `Scripts/separation-requirements.txt` and `Scripts/separation-build.txt`. Install `uv` and CMake before setting up a new environment.
+
+Install the optional workers with `sh Scripts/install-separation.sh` from the project root. The script uses `uv` to create a separate Python 3.12 environment under `~/Library/Application Support/DJ Harness/Separation/v1`. Allow about 12 GB for the environment and model files. To install a subset, append the model names separated by spaces. Relaunch the app after installation. The [installer](../Scripts/install-separation.sh) pins each model revision and verifies the BS-RoFormer checkpoint before conversion. The source licence does not grant rights to the third-party model files. The [BS-RoFormer SW model card](https://huggingface.co/enerjazzer/BS-ROFO-SW-Fixed) lists the weight licence as unknown. The [MLX package notices](https://huggingface.co/ssmall256/mlx-audio-separator/blob/main/THIRD_PARTY_NOTICES.md) confirm that the installer’s checkpoint matches those weights. Check the rights separately before redistribution or commercial use.
+
+| `model` in `request_stems` | Available `stem` values | Source |
+| --- | --- | --- |
+| `htdemucs_ft` | vocals, drums, bass, instruments | [HTDemucs FT](https://huggingface.co/iky1e/demucs-mlx) |
+| `mel_roformer` | vocals, instrumental (original minus vocals) | [Mel-Band RoFormer](https://huggingface.co/mlx-community/mel-roformer-zfturbo-vocals-v1-mlx) |
+| `bs_roformer` | vocals, drums, bass, guitar, piano, other, instruments (guitar + piano + other) | [BS-Roformer-SW](https://github.com/nomadkaraoke/python-audio-separator/releases/tag/model-configs) |
+| `sam_audio` | target (mono, duplicated to stereo) | [SAM Audio Large FP16](https://huggingface.co/mlx-community/sam-audio-large-fp16) with [T5](https://huggingface.co/t5-base) |
+
+Omit `model` to prepare the preferred full separation, BS-RoFormer when installed. DJ Harness uses a complete BS-RoFormer set first, then a full HTDemucs FT set, then the original stems. An explicit choice overrides that order. Request `model` = `original` to prepare the original Demucs version, or set `stem_set` to `original` to play or compare it. A saved pad or rehearsed score retains its selected files. The DJ receives `preferred_separator` and `separation_models`. Use the tools with analysed mix points enabled. For example, to compare two vocal extractions, request the same window twice.
+
+```json
+{"id":"track-id","model":"htdemucs_ft","start_seconds":40,"seconds":8}
+```
+
+```json
+{"id":"track-id","model":"mel_roformer","start_seconds":40,"seconds":8}
+```
+
+The first three models can process a full recording if both times are omitted. SAM Audio needs a 0.1–24 second window and a short `target` description such as “the muted trumpet behind the voice”. Repeat a request with `check_only:true` to check progress. Use `layer_sources` with `ids` to see completed versions. In `compare_stems`, substitute the returned keys for A and B.
+
+```json
+{"id":"track-id","start_seconds":42,"seconds":3,"choices":[{"stem":"full"},{"stem":"vocals","stem_set":"A"},{"stem":"vocals","stem_set":"B"}],"listen":true}
+```
+
+The response gives the levels and order of each choice. Only `listen:true` sends the comparison audio to an audio-capable model. These three choices use nine seconds of the existing clip allowance. A comparison accepts 2–6 choices of 0.1–8 seconds each. The player adjusts the level of the preview and limits the boost to 4×. The stored stems keep their original levels.
+
+Use the chosen `stem_set` and `stem` together in `sample_bank` or a `compose_passage` part. On HTDemucs FT and BS-RoFormer, use `stem_set` with `stem_moves` for independent automation of the four main parts. Rehearse the arrangement to check the result in the mix. Times refer to the original recording, including for short windows.
+
+The [worker](../Scripts/SeparateAudio.py) runs locally with the model hub offline. Separate caches under `~/Library/Caches/DJ Harness/Separations/v1` distinguish the source file, model revision, time range and description. An unavailable version never falls back to a different stem. Removing a cached version also removes the source for saved pads that use it. Recreate it by repeating the original request.
+
+#### Upgrade older stems
+
+Build `Stem Upgrade.app` with `sh Scripts/build-stem-upgrade.sh`. It matches the original 4/4, 4/4 radio and DJ Harness caches against the local library index. Choose FT or BS-RoFormer and click Start. The utility reads the source recordings again. It leaves older versions and the library intact. Pause after a track, or quit and resume later. Each scan skips existing results. A source that is offline or no longer matches its fingerprint is skipped.
+
+DJ Harness automatically prepares an upgrade when the current or next track already has an older Demucs or HPSS cache. This also applies when making a new sample from the default stems. Without a ready upgrade the legacy files remain playable. Both apps share a writer lock. The versioned cache has a 256 GB budget, separate from the old caches. At capacity the batch stops without deleting audio. See `~/Library/Application Support/DJ Harness/Separation/v1/upgrade.log` for progress and failures.
 
 ### Add a model tool
 

@@ -1,6 +1,6 @@
 # DJ Harness sampler and drum machine
 
-Build 113 adds `groovebox` to the DJ tools when **Use analysed mix points** is on. A model can work on an instrument while the current record plays. The Mac renders the sound locally. Creating, inspecting, revising and previewing an instrument leave the queue alone.
+Enable **Settings → Playback → Use analysed mix points** to give the model access to `groovebox`. A model can work on an instrument while the current record plays. The Mac renders the sound locally. Creating, inspecting, revising and previewing an instrument leave the queue alone.
 
 A useful request in chat is “Take a short metallic sound from the drums on the current track. Build a swung percussion loop around it. Try two versions against the next record and keep the better one for later in the set.”
 
@@ -22,7 +22,7 @@ For an original oscillator, supply one cycle as 4–128 equally spaced values in
 
 The model can also send an original one-shot in the tool arguments. Supply only `pcm16` and `sample_rate` inside `patch`. Use base64-encoded mono, signed 16-bit little-endian PCM without a file header. The rate is 8,000–48,000 Hz. The minimum length is 20 ms. The maximum is 8,192 samples, about 341 ms at 24 kHz. Model output limits may be lower. A patch or single cycle usually takes far fewer tokens. DJ Harness accepts no file paths, download URLs or executable code here.
 
-For a local sound, call `sample_bank` with a recording ID and crop. Omit `stem` to take the full mix. A stem must already be available. Use `request_stems` to prepare [different versions](../README.md#alternative-separators-on-apple-silicon) and `compare_stems` to audition them at the same source time. Add the chosen `stem_set` key beside `stem` in the cut. Omit the key to use the default stems. The saved pad retains the choice.
+For a local sound, call `sample_bank` with a recording ID and crop. Omit `stem` to take the full mix. A stem must already be available. Use `request_stems` to prepare [different versions](TechnicalReference.md#alternative-separators-on-apple-silicon) and `compare_stems` to audition them at the same source time. Add the chosen `stem_set` key beside `stem` in the cut. Omit the key to use the default stems. The saved pad retains the choice.
 
 ```json
 {"name":"Tick","id":"<recording>","stem":"drums","start_seconds":42.15,"seconds":0.15}
@@ -59,9 +59,37 @@ Inspect with `{"based_on":"<pattern key>"}`. To make a variation, replace whole 
 {"based_on":"<pattern key>","name":"Metal break","remove":["open"],"lanes":[{"name":"closed","sound":"shaker","grid":"..x. ...4","gain":0.4}]}
 ```
 
+## Rearrange a sampled phrase
+
+Give `sample_bank` a track ID, a name, a start time and a beat count. The first cut snaps to the nearest grid beat. Without a grid the tool uses the cue and estimated tempo. Use `seconds` for a cut without snapping.
+
+```json
+{"id":"<recording>","name":"Voice","start_seconds":42,"beats":4,"slice_beats":0.5}
+```
+
+This cuts eight half-beat pads. A batch can contain up to 16 pads and 16 seconds of audio, with at most eight seconds per pad. Pass the returned `slice_set` as the lane sound in `groovebox`.
+
+```json
+{
+  "name": "Answer",
+  "beats": 4,
+  "bpm": 125,
+  "lanes": [
+    {"name": "voice", "sound": "SLICE_SET", "order": [1, 2, 0, -4, 6, 6, 7, 8]},
+    {"name": "hat", "sound": "hat", "grid": "..x."}
+  ]
+}
+```
+
+The numbers refer to positions in the original phrase. Zero leaves a rest. A negative number plays that slice backwards. The last four steps above play slice 6 twice, then 7 and 8. Use zero for any silent position the sampler skipped.
+
+The order repeats to fill the pattern. Each step lasts one source slice in beats unless you set `step_beats`. The app fits the audio to the lead tempo and preserves pitch. It can stretch a cut to 50–200% of its original duration. Set `fit` to `false` for native speed. The next step cuts off the sound, even if that step is a rest.
+
+Use `sample_bank` with the pattern key, for example `{"check_key":"PATTERN_KEY","solo_lanes":["voice"],"bpm":125}`. Use `hear_key` for audio. Use `mute_lanes` to hear everything except the named lanes. Both controls keep the timing of hits that cut off another sound. The preview keeps the mix level and reports any extra attenuation it needs to prevent overload.
+
 ## Check pitch and timing
 
-Build 116 adds `check_key` to `sample_bank`. The call below runs the playback renderer locally. Use `hear_key` in place of `check_key` to send the processed audio when the session permits it.
+Use `sample_bank` with `check_key` to run the playback renderer locally. Use `hear_key` in place of `check_key` to send the processed audio when the session permits it.
 
 ```json
 {"check_key":"<cut key>","bpm":122,"hit":{"beat":0,"pitch":4}}
@@ -70,6 +98,8 @@ Build 116 adds `check_key` to `sample_bank`. The call below runs the playback re
 At +4 semitones a 2.182-second cut plays in 1.732 seconds by default. Add `"keep_duration":true` to hold the original length or `"duration_beats":4` to fit the cut to four beats at 122 BPM. A gate trims the result. The preview uses the same pitch, time, gate and reverse processing as the sequencer. Use a single hit at beat zero. A pattern key with only `bpm` rebuilds its lanes at that tempo.
 
 For an exposed vocal, start within two semitones and about 4% of its natural length. For sustained deck parts, try tempo changes within 3% first. These are listening suggestions. The full ranges remain available. `tuning_checks` includes the lane and source key for risky hits inside a pattern. A stem cut also reports its level relative to the source mix and, when measurable, its correlation with the remaining signal. These values cannot establish separation quality by themselves.
+
+To test a four-beat cut at 125 BPM, use `{"check_key":"PAD","bpm":125,"repeat_beats":4}` with the returned key. A two-second sample loses its last 80 ms when it repeats every 1.92 seconds. The report estimates the time cut off or the gap before the next hit. Silence inside the sample is separate. Add `"hit":{"beat":0,"duration_beats":4}` to compare a version that fits the whole phrase without changing pitch. With audio enabled, `hear_key` and the same repeat settings send up to one second on each side of the first repeat. To use that version, include the same repeat and hit in the sampler part.
 
 ## Compare layers
 
@@ -102,6 +132,23 @@ Use `rehearse_passage` to listen in context. Use `schedule_passage` for a prepar
 
 The bank keeps the last 64 pads, including cuts, patches and patterns. Save a key or passage with `repertoire` for longer-term use. A pattern stores the patch settings and the identity, file version and crop of each local source. A local recording or stem must still be available and unchanged. PCM sent directly as a patch stays in the recipe. The model can recall and edit a pattern after the original pads leave the bank.
 
+## Reuse the rhythm of a recording
+
+Cut four beats with `sample_bank` and replace `PAD` with the returned key. This `groovebox` pattern plays the high percussion’s rhythm twice on a rimshot.
+
+```json
+{
+  "name": "Pickup",
+  "beats": 8,
+  "bpm": 125,
+  "lanes": [
+    {"name": "top", "sound": "rim", "groove": {"key": "PAD", "band": "high", "min_velocity": 0.5}}
+  ]
+}
+```
+
+`min_velocity` removes quieter hits. To play the same rhythm on a hi-hat, use `{"based_on":"PATTERN_KEY","lanes":[{"name":"top","sound":"hat"}]}` with the returned pattern key.
+
 ## Change one rhythm into another
 
 Use `sample_bank` to cut a phrase of up to eight seconds. A cut made with `beats` carries its length in beats. If the cut was made in seconds, supply its source BPM inside `groove`. Keep each returned key. These two calls to `groovebox` create equal-length patterns.
@@ -123,8 +170,6 @@ Use the two resulting pattern keys to build a third pattern.
 ```
 
 This example lasts 32 beats. The engine matches events with the same lane name and nearest sixteenth. Each matched group changes in one cycle. Unmatched hits disappear or enter. The exchange starts on subdivisions and leaves the main beats until later. Original hit times stay intact. A usable pair needs at most 12 lanes in total, with grids, hits or grooves. Slice orders are separate. The output can span 3–32 cycles and at most 64 beats or 40 seconds. Schedule one complete pass if the first pattern should stay out after the change.
-
-To reorder a sliced phrase directly, use its `slice_set` as the lane sound and an `order` array. Positive integers use the original slice positions, negative integers play backwards and zero rests. Use `solo_lanes` or `mute_lanes` on `check_key` or `hear_key` to inspect a layer separately.
 
 ## Reuse the result
 

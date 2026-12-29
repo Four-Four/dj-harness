@@ -1,6 +1,6 @@
 # DJ Harness technical reference
 
-**Standalone Mac app, version 1.0, build 128**
+**Standalone Mac app, version 1.0, build 129**
 
 The [reference test](../Tests/FourFourRadioTests/ReferenceTests.swift) exports the tool definitions and example brief from the app.
 
@@ -73,7 +73,7 @@ A **turn** starts with a listener message, a queue refill or a scheduled visit. 
 ### Request path
 
 1. `Station.send` accepts the listener’s text. `Station.plan` takes a snapshot of the catalog, recent plays, current play ID, queue, seek token and passage reservations. It constructs a `DJTurn` with callbacks for the operations available in this session.
-2. `Director.select` combines the DJ instructions with the current state and tool definitions. It sends the request through the selected provider adapter. A reply can contain several independent tool calls.
+2. `Director.select` starts one [SelectionSession](../Sources/FourFourRadio/Director/SelectionSession.swift) per turn. [SelectionPrompt](../Sources/FourFourRadio/Director/SelectionPrompt.swift) assembles the brief and context. [SelectionBudget](../Sources/FourFourRadio/Director/SelectionBudget.swift) handles approvals, spending and request limits. [SelectionLoop](../Sources/FourFourRadio/Director/SelectionLoop.swift) calls [SelectionRequest](../Sources/FourFourRadio/Director/SelectionRequest.swift) for each exchange. [SelectionDispatch](../Sources/FourFourRadio/Director/SelectionDispatch.swift) checks the allowed tools and routes calls in reply order. [SelectionPlayback](../Sources/FourFourRadio/Director/SelectionPlayback.swift) validates timing, delivered auditions and passage conflicts before a choice is returned.
 3. The director dispatches the calls, tracks which IDs it offered to the model, and returns the results with their call IDs. A tool that needs a previous result must wait for it. A clip requested in one call reaches the model in a subsequent request.
 4. `choose_tracks` returns a proposed queue change. `reply` normally keeps the queue. Either can carry timing instructions. Some calls, including `save_note` and `schedule_passage`, take effect during the turn.
 5. `DirectedQueue` reconciles the proposal with current playback. `Output` checks again on its producer queue. Device progress subsequently updates the visible playhead and played-set log.
@@ -88,7 +88,7 @@ Source — [DJTurn](../Sources/FourFourRadio/Director/DJTurn.swift), [DirectedQu
 
 ## 2. Model API and prompt construction
 
-`Director.tools` assembles the available functions for each request. The expanded build 128 listener example contains 38 local functions. Opening a new set and reviewing a saved recording have their own configurations. Provider web search is separate. The application may narrow the list while it waits for a search or a final selection.
+`Director.tools` assembles the available functions for each request. The expanded build 129 listener example contains 38 local functions. Opening a new set and reviewing a saved recording have their own configurations. Provider web search is separate. The application may narrow the list while it waits for a search or a final selection.
 
 | Connection | Request and result format |
 | --- | --- |
@@ -356,7 +356,11 @@ Supply `answer` on a non-lead part. The source must be one part on another deck 
 
 ### Separate or reuse a source
 
-Use `layer_sources` to find material or check known IDs. `request_stems` accepts one `id` or a list of distinct `ids`. Set `check_only:true` to inspect readiness without starting a job. The station runs one local separation job at a time. A request can return a queue position. Wait for the required files before preparing the passage.
+Use `layer_sources` to find material or check known IDs. `request_stems` accepts one `id` or up to eight distinct `ids`. Set `check_only:true` to inspect readiness without starting a job. The station runs one local separation job at a time. A request can return a queue position. Wait for the required files before preparing the passage.
+
+The initial DJ context and `deck_status` with `compact:true` or a nonempty list of up to eight `stem_ids` include `stem_worker` with `outstanding`, `capacity` and `remaining_seconds`. At most eight station jobs can be outstanding. Duplicate requests reuse the same job. Cached results remain available when the queue is full or the hourly allowance runs out. The default allowance is 15 minutes. Settings also offers Off, 5, 30 and 60 minutes. The station charges time from job start through completion, including cache lock waits, failures and cancellation. Completed jobs count for an hour after they finish. The balance survives a chat reset and app restart. On exhaustion the station cancels active work and drops pending jobs. The batch upgrade utility runs separately.
+
+The optional MLX worker starts with an isolated Python environment and a macOS sandbox. It receives staged audio, no credentials and no network access. The job folder is its only writable data directory. If the sandbox cannot start, the job fails. Cancellation, exhaustion or a 15-minute timeout requests termination. An unresponsive worker gets two seconds to exit before forced termination. The installer uses separate hash lists for runtime and build dependencies.
 
 Use `layer_sources` with a stem to search prepared windows. Keep the returned track ID, `stem_set` and cue together. `compare_stems` accepts two to six choices and a duration of 0.1–8 seconds. Listening is optional. The [setup guide](../README.md#optional-stem-separation) covers separately installed models, versioned storage and the upgrade utility.
 
@@ -396,7 +400,7 @@ The engine mixes stereo at 48,000 frames per second. An ordinary block contains 
 
 ### Output routes
 
-| Route in build 128 | Backend and scheduled lead |
+| Route in build 129 | Backend and scheduled lead |
 | --- | --- |
 | Built-in or Bluetooth | `RadioQueueOutput` uses Audio Queue with a 0.5 second target. |
 | AirPlay | Select AirPlay as the Mac output first. Audio Queue targets three seconds of queued audio. |
@@ -412,7 +416,7 @@ The producer can render ahead, discard audio after a seek and resubmit blocks af
 
 The WAV writer resamples in floating point. Above 0.97 it progressively reduces both channels together toward a peak of 0.995 before conversion to 16-bit stereo. Tests exercise input buffers as short as one frame and verify the final frame count.
 
-For arranged passages the producer also captures up to 256 completed blocks of individual deck signals and the shared return. The largest history occupies 48 MiB of sample data. `recent_master.channel_ranges` reports the actual available intervals. An interval ends at a seek or an unavailable block. Specify `channels` with `master_beat`, `beats` and `name` on `sample_bank`. Decks 1–5 include their local processing. Channel 6 is the shared return alone. These signals precede the master limiter. A selected sum exceeding full scale is attenuated uniformly. Omitting `channels` reads the ordinary master, available for up to 128 beats.
+For arranged passages the producer also captures up to 256 completed blocks of individual deck signals and the shared return. The largest history occupies 48 MiB of sample data. `recent_master.channel_ranges` reports the actual available intervals. An interval ends at a seek or an unavailable block. Specify `channels` with `master_beat`, `beats` and `name` on `sample_bank`. Decks 1–5 include their local processing. Channel 6 is the shared return alone. The fade to the lead affects every tap, including the effects return. These signals precede the master limiter. Each new cut reports `capture_stage` as `channels_pre_limiter` or `master_post_limiter`. Cuts and recent performance reviews must stay on one side of a seek. A selected sum exceeding full scale is attenuated uniformly. Omitting `channels` reads the ordinary master, available for up to 128 beats.
 
 ### Three ways to inspect a performance
 
@@ -518,7 +522,7 @@ The standalone package includes a Demucs worker. Supply its Python runtime and m
 ### Add a model tool
 
 1. Define its arguments with `Director.tool`. Add it to the appropriate feature gate in `Director.tools`. Give the model units and failure conditions.
-2. Add dispatch and runtime checks in `Director.select`. Recheck permission, source IDs and limits. Use a separate preparation job for work that can block playback.
+2. Add runtime checks in the appropriate selection handler. Use `SelectionStudio`, `SelectionAuditions` or `SelectionLibrary` for those tool groups. Recheck permission, source IDs and limits. Use a separate preparation job for work that can block playback.
 3. For a live operation, add a `PassageCommand` and handle it on the output worker. Reject stale state before changing playback. Return a receipt and add the activity label.
 4. Test both provider formats, disabled capabilities and malformed input. For playback changes, compare rehearsal with rendered audio and test a seek between planning and commit.
 

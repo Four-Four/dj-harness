@@ -6,7 +6,7 @@ The model can search the library, listen to excerpts, rehearse a blend and chang
 
 To see how it works, start with the [DJ brief](Sources/FourFourRadio/Director/DJTurn.swift), the [tools the model can call](Sources/FourFourRadio/Director/ToolCatalog.swift) or the [architecture diagram](#follow-a-request-through-the-code).
 
-The [technical reference for build 112](Documentation/TechnicalReference.md) covers the model API, playback engine and storage. It includes the tool schemas and a two-deck example with the calls and results from a local test.
+The [technical reference](Documentation/TechnicalReference.md) covers the model API, playback engine and storage. It includes the tool schemas and a two-deck example with the calls and results from a local test.
 
 ## Build and play
 
@@ -38,7 +38,7 @@ Build 128 adds these options when **Use analysed mix points** is on.
 - Ask the DJ to let an instrumental part through between vocal lines. On a layer, `answer` measures the selected deck's isolated stem or the cached vocals of a full record. The player opens the layer only in gaps long enough for the answer. The deck label A1 means the part answers deck 1.
 - Ask for a gradual exchange between two drum patterns. `groovebox` accepts `based_on`, `morph_to` and `cycles`. Matching lane names keep hits in the same sixteenth together. The first cycle uses the old pattern and the final cycle uses the new one.
 - Try a different pad or transpose a sampler part of a recalled arrangement. With `compose_passage`, use `edits` and its one-based `part` number. The original score remains available.
-- During an arranged passage ask for just the percussion deck, the shared effects return or a combination of channels from a recent moment. Use `sample_bank` to check the available beat ranges. These recordings are temporary until saved to the repertoire.
+- During an arranged passage ask for just the percussion deck, the shared effects return or a combination of channels from a recent moment. Use `sample_bank` to check the available beat ranges. Each channel follows the fade back to the lead deck. Channels are captured before the master limiter. Omit `channels` for the limited master. A cut must stay on one side of a seek. These recordings are temporary until saved to the repertoire.
 
 The recorder leaves room for peaks after converting the signal to 44.1 kHz and before writing 16-bit samples. The playback signal stays unchanged.
 
@@ -199,6 +199,10 @@ When the DJ requests stems, [RadioStems](Sources/FourFourRadio/Studio/RadioStems
 
 ### Alternative separators on Apple Silicon
 
+Build 129 limits the DJ to eight outstanding jobs, including the one running. In **Settings → Stem processing and storage**, choose **Local separation per hour**. The default is 15 minutes. Choose Off to use cached stems only. The allowance covers station jobs, including failed attempts and time waiting for the cache lock. The separate Stem Upgrade app and model spending have their own controls.
+
+The optional worker runs under a macOS sandbox with no network access. It reads the staged audio, its code, the runtime and model files. It writes to a temporary job directory. If macOS cannot start the sandbox, separation stops. The installer uses a network connection to download the pinned packages and models. Python runtime and build dependencies have separate version and hash lists in `Scripts/separation-requirements.txt` and `Scripts/separation-build.txt`. Install `uv` and CMake before setting up a new environment.
+
 Install the optional workers with `sh Scripts/install-separation.sh` from the project root. The script uses `uv` to create a separate Python 3.12 environment under `~/Library/Application Support/DJ Harness/Separation/v1`. Allow about 12 GB for the environment and model files. To install a subset, append the model names separated by spaces. Relaunch the app after installation. The [installer](Scripts/install-separation.sh) pins each model revision and verifies the BS-RoFormer checkpoint before conversion. The source licence does not grant rights to the third-party model files. The [BS-RoFormer SW model card](https://huggingface.co/enerjazzer/BS-ROFO-SW-Fixed) lists the weight licence as unknown. The [MLX package notices](https://huggingface.co/ssmall256/mlx-audio-separator/blob/main/THIRD_PARTY_NOTICES.md) confirm that the installer’s checkpoint matches those weights. Check the rights separately before redistribution or commercial use.
 
 | `model` in `request_stems` | Available `stem` values | Source |
@@ -254,7 +258,7 @@ flowchart TD
 
 Start with [Station](Sources/FourFourRadio/Station/Station.swift). It owns the current request, queued records, playback state and permission decisions. When a listener changes direction, Station cancels obsolete work and checks that each result still belongs to the current request.
 
-[DJTurn](Sources/FourFourRadio/Director/DJTurn.swift) contains the DJ brief. [Director](Sources/FourFourRadio/Director/Director.swift) adds the current situation and handles each round of tool calls. [ToolCatalog](Sources/FourFourRadio/Director/ToolCatalog.swift) builds the tool list for that turn. Availability depends on model capabilities, settings and the current state of playback. For example, a model can request an audio preview only when the active connection accepts audio and has an allowance.
+[DJTurn](Sources/FourFourRadio/Director/DJTurn.swift) contains the DJ brief. [Director](Sources/FourFourRadio/Director/Director.swift) starts a new [selection session](Sources/FourFourRadio/Director/SelectionSession.swift) per turn. [SelectionPrompt](Sources/FourFourRadio/Director/SelectionPrompt.swift) adds the playback and library context. [SelectionLoop](Sources/FourFourRadio/Director/SelectionLoop.swift) handles model replies and [SelectionDispatch](Sources/FourFourRadio/Director/SelectionDispatch.swift) routes tool calls. [ToolCatalog](Sources/FourFourRadio/Director/ToolCatalog.swift) builds the tool list for that turn. Availability depends on model capabilities, settings and the current state of playback. For example, a model can request an audio preview only when the active connection accepts audio and has an allowance.
 
 [LibrarySearch](Sources/FourFourRadio/Library/LibrarySearch.swift) ranks local candidates. [TrackInspection](Sources/FourFourRadio/Library/TrackInspection.swift) can reuse existing local measurements or measure a recording on demand. [MusicMemory](Sources/FourFourRadio/Library/MusicMemory.swift) stores notes, relationships and previous mixes in a local SQLite database per library. A change of model keeps that library's notes.
 

@@ -6,6 +6,7 @@ import RadioBackend
 actor RadioStems {
   typealias Render = @Sendable (URL) async throws -> [String:URL]
   typealias Lookup = @Sendable (URL) -> [String:URL]
+  private let allowance: StemAllowance
   private let render: Render
   private let preferred: StemSet?
   private let lookup: Lookup
@@ -24,9 +25,11 @@ actor RadioStems {
   private var generation = UUID()
 
   init(lookup: @escaping Lookup = { StemSeparationService.radioStems(for:$0) },
-       preferred: StemSet? = StemSet.automatic, render: @escaping Render,
+       preferred: StemSet? = StemSet.automatic, allowance: StemAllowance = StemAllowance(),
+       render: @escaping Render,
        completed: @escaping @MainActor @Sendable (Song,[String:URL]) -> Void = { _,_ in },
        report: @escaping @MainActor @Sendable (String) -> Void) {
+    self.allowance = allowance
     self.preferred = preferred
     self.render = render
     self.lookup = lookup
@@ -68,6 +71,11 @@ actor RadioStems {
     }
   }
 
+  var status: Object {
+    ["remaining_seconds":Int(allowance.remaining()),"outstanding":pending.count+(running == nil ? 0 : 1),
+     "capacity":StemAllowance.capacity]
+  }
+
   func request(_ song: Song, checkOnly: Bool, set: StemSet? = nil, original: Bool = false) -> String {
     if set == nil && !original {
       let best = StemSet.best(song.url)
@@ -102,6 +110,10 @@ actor RadioStems {
     }
     if checkOnly { return (failed.contains(job.id) ? "Failed · choose another source or retry" : "No stems prepared") + tag }
     guard !Task.isCancelled else { return "Cancelled" }
+    guard allowance.remaining() >= 1 else { return "Local separation allowance exhausted. Use cached stems or existing audio." }
+    guard pending.count+(running == nil ? 0 : 1) < StemAllowance.capacity else {
+      return "Local stem queue full. Check readiness later or use existing audio."
+    }
     failed.remove(job.id)
     pending.append(job)
     let ticket = generation
@@ -120,13 +132,20 @@ actor RadioStems {
       var ok = false
       do {
         try Task.checkCancellation()
-        if let set = job.set {
-          try await StemWorker.render(job.song.url,set)
-          ok = (try? StemSet.open(set.key,job.song.url)) != nil
-        } else {
+        ok = try await allowance.run { [render] in
+          if let set = job.set {
+            try await StemWorker.render(job.song.url,set)
+            return (try? StemSet.open(set.key,job.song.url)) != nil
+          }
           let result = try await render(job.song.url)
-          ok = Set(result.keys) == ["vocals","drums","bass","instruments"]
+          return Set(result.keys) == ["vocals","drums","bass","instruments"]
         }
+      } catch is StemAllowance.Exhausted {
+        guard generation == ticket, !Task.isCancelled else { return }
+        running = nil
+        pending.removeAll()
+        await report("Local separation allowance reached. Pending requests cleared.")
+        continue
       } catch { ok = false }
       guard generation == ticket, !Task.isCancelled else { return }
       if ok, job.set?.start == nil {

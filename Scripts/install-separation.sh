@@ -4,16 +4,16 @@
 set -eu
 umask 077
 test "$(uname -s)-$(uname -m)" = Darwin-arm64 || { echo "Apple Silicon required." >&2; exit 1; }
+scripts=$(cd "$(dirname "$0")" && pwd)
 base="$HOME/Library/Application Support/DJ Harness/Separation/v1"
 mkdir -p "$base"
 if [ ! -x "$base/venv/bin/python" ]; then
     uv venv --python 3.12 "$base/venv"
 fi
 python="$base/venv/bin/python"
-uv pip install --python "$python" mlx==0.31.2 mlx-audio==0.5.9 \
-    mlx-audio-separator==0.1.7 demucs-mlx==1.4.6 mlx-spectro==0.9.7 \
-    scipy==1.18.1 soundfile==0.14.0 torch==2.16.0 sentencepiece==0.2.3 \
-    transformers==5.27.1 huggingface-hub==2.8.0
+uv pip sync --no-config --python "$python" --strict --require-hashes \
+    --build-constraints "$scripts/separation-build.txt" "$scripts/separation-requirements.txt"
+uv pip check --no-config --python "$python"
 
 export HF_HOME="$base/hf" HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_IMPLICIT_TOKEN=1
 export HF_HUB_DOWNLOAD_TIMEOUT=120

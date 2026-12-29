@@ -26,6 +26,16 @@ final class DeckCapture: @unchecked Sendable {
     if base >= 0 { pcm[base+frame] += signal }
   }
 
+  // The release blends the complete mix into the unprocessed lead.
+  // Fade every other contribution, including the shared effects tail, to zero.
+  func fadeToLead(deck: Int, source: Stereo, amount: Float, frame: Int) {
+    for channel in channels {
+      let i = offsets[channel]+frame
+      let target: Stereo = channel == deck ? source : .zero
+      pcm[i] += (target-pcm[i])*amount
+    }
+  }
+
   func read(_ selection: [Int], at i: Int) -> Stereo {
     var value = Stereo.zero
     for key in selection where offsets[key] >= 0 { value += pcm[offsets[key]+i] }

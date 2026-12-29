@@ -306,6 +306,7 @@ final class PassageStudio {
 extension PassageStudio {
   func stemRequests(_ ids: [String], jobs: RadioStems, checkOnly: Bool, set: StemSet? = nil, original: Bool = false, library: Catalog, active: [String:Song],
                     known: (String)->Bool) async throws -> [String:String] {
+    guard ids.count <= StemAllowance.capacity else { throw PlayerIssue("Request up to eight separations at a time.") }
     guard !ids.isEmpty, Set(ids).count == ids.count else { throw PlayerIssue("Supply distinct recording IDs.") }
     // A stale lookup must not hide the live clock or other readiness results.
     // Validate a preparation batch in full before starting its first job.
@@ -407,6 +408,7 @@ extension PassageStudio {
         if let live = result["rendering"] as? Object { result["rendering"] = live["passage"] }
       }
       result["stems"] = checks
+      if let jobs = dj.stems { result["stem_worker"] = await jobs.status }
       return (try Director.json(result),nil)
     }
     guard let key = args["passage"] as? String else { throw PlayerIssue("Supply a prepared passage ID.") }

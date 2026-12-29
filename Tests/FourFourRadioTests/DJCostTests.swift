@@ -142,6 +142,27 @@ struct DJCostTests {
     #expect(throws:PlayerIssue.self) { try DJSearchSets().query(["within":["house"]]) }
   }
 
+  @Test @MainActor func firstStudioClipIsDebitedOnceWhenOpeningMemory() async throws {
+    let f = PassageTests()
+    defer { try? FileManager.default.removeItem(at:f.root) }
+    let songs = try f.library(), lead = try #require(songs["a"])
+    let catalog = Catalog(Array(songs.values),memoryURL:f.root.appendingPathComponent("music.sqlite"))
+    let engine = Director(provider:.openAI,model:"gpt-6.3-astra",key:"fixture",web:false)
+    let dj = DJTurn(messages:[],playing:true)
+    let head = Playhead(song:lead,bpm:120)
+    let pcm = try RecentMixTests().tone(0.1)
+    for _ in 0..<4 { dj.sampleBank.recent.append(pcm,head:head) }
+    let session = SelectionSession(director:engine,catalog:catalog,history:[],current:lead,excluded:[],
+      recent:[],playback:head,queued:[],listenerTurn:true,clipSeconds:8,mixPoints:true,placement:.idle,dj:dj)
+    let reply = SelectionSession.ToolReply()
+    let result = try await session.studioTool("review_performance",["seconds":2,"listen":true],reply:reply)
+    #expect(result != nil)
+    let research = try #require(session.research)
+    #expect(session.clipBudget == 6)
+    #expect(research.options.audioSeconds - research.activity.seconds == session.clipBudget)
+    #expect(research.takeClips().count == 1)
+  }
+
   @Test @MainActor func combinedChecksAndSearchesWorkAcrossRepliesAndTurns() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)

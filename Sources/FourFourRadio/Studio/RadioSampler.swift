@@ -14,6 +14,7 @@ final class RadioSampleBank: @unchecked Sendable {
     let title, artist: String
     var stem_set: String?
     var masterIDs: [String]?
+    var captureStage: String?
     var patch: DrumPatch?
     var loop: DrumLoop?
     var sourceBeats: Double?
@@ -34,6 +35,7 @@ final class RadioSampleBank: @unchecked Sendable {
                          "seconds":seconds,"title":title,"artist":artist]
       if let masterIDs {
         row["master_ids"] = masterIDs
+        if let captureStage { row["capture_stage"] = captureStage }
         row["temporary"] = true
       }
       if isInstrument {

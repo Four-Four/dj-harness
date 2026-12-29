@@ -396,7 +396,9 @@ final class PassagePlayer {
       }
       if let release, frame >= release.lowerBound {
         let u = Float(frame-release.lowerBound)/Float(release.count-1)
-        x += (voices[score.leads[leadIndex]].source-x)*(u*u*(3-2*u))
+        let lead = voices[score.leads[leadIndex]], amount = u*u*(3-2*u)
+        capture?.fadeToLead(deck:lead.channel,source:lead.source,amount:amount,frame:i)
+        x += (lead.source-x)*amount
       }
       var l = x.x, r = x.y
       MixPerformance.limit(&l,&r)

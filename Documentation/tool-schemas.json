@@ -2532,7 +2532,7 @@
           "type" : "number"
         },
         "channels" : {
-          "description" : "With master_beat only. Select decks 1–5 and/or shared FX return 6 in recent_master.channel_ranges. Omit for master.",
+          "description" : "With master_beat only. Select decks 1–5 and/or shared FX return 6 in recent_master.channel_ranges before the master limiter. Omit for the limited master.",
           "items" : {
             "maximum" : 6,
             "minimum" : 1,
@@ -4318,6 +4318,7 @@
           "items" : {
             "type" : "string"
           },
+          "maxItems" : 8,
           "type" : "array"
         },
         "model" : {

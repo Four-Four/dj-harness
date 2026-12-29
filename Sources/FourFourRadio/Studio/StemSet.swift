@@ -151,14 +151,19 @@ struct StemSet: Codable, Equatable, Sendable {
   }
   private static func read(_ key: String, in folder: URL) throws -> Cached {
     let path = folder.appendingPathComponent(key)
-    guard let data = try? Data(contentsOf:path.appendingPathComponent("set.json")),
+    let manifest = path.appendingPathComponent("set.json")
+    guard let meta = try? FileManager.default.attributesOfItem(atPath:manifest.path),
+          meta[.type] as? FileAttributeType == .typeRegular, let bytes = meta[.size] as? NSNumber, bytes.intValue <= 4096,
+          let data = try? Data(contentsOf:manifest),
           let spec = try? JSONDecoder().decode(Self.self,from:data), spec.key == key else {
       throw PlayerIssue("No such stem_set for this recording. Check layer_sources or request it again.")
     }
     var files = [String:URL]()
     for part in spec.model.parts {
       let file = path.appendingPathComponent(part+".wav")
-      guard FileManager.default.isReadableFile(atPath:file.path) else {
+      guard let attributes = try? FileManager.default.attributesOfItem(atPath:file.path),
+            attributes[.type] as? FileAttributeType == .typeRegular,
+            FileManager.default.isReadableFile(atPath:file.path) else {
         throw PlayerIssue("Incomplete stem_set. Request it again.")
       }
       files[part] = file

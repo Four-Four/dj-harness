@@ -534,7 +534,7 @@ struct Preferences: View {
           "Reload the selected source without interrupting playback or changing the queue.")
       }
       PassageScanControl(scan:station.passageScan)
-      StemStorageView()
+      StemStorageView(defaults:station.defaults,allowance:station.stemAllowance)
       Divider()
       if station.usingFolder {
         locationRow("Audio folder", station.musicFolderLocation) { station.chooseSource(folder: true) }

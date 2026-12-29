@@ -48,25 +48,88 @@ enum StemWorker {
     }
   }
 
-  private static func execute(_ folder: URL, worker: URL) async throws {
+  // The optional Python worker needs Metal and local weights. Pass paths as
+  // sandbox parameters so neither spaces nor quotes can alter the policy.
+  private static let profile = """
+  (version 1)
+  (deny default)
+  (import "system.sb")
+  (allow mach-bootstrap syscall*)
+  (allow process-exec (literal (param "INTERPRETER")))
+  (allow sysctl-read mach-lookup iokit-open file-read-metadata)
+  (allow file-read* file-map-executable
+    (subpath "/System") (subpath "/usr/lib") (subpath "/usr/share")
+    (subpath "/Library/Apple") (subpath "/private/var/db/dyld")
+    (literal "/private/etc/localtime") (subpath "/private/var/db/timezone")
+    (subpath (param "PYTHON")) (subpath (param "VENV"))
+    (subpath (param "MODELS")) (subpath (param "HUB"))
+    (literal (param "WORKER")))
+  (allow file-read* file-write* (subpath (param "JOB")))
+  (allow file-read* (literal "/dev/random") (literal "/dev/urandom"))
+  (allow file-read* file-write* (literal "/dev/null") (literal "/dev/zero"))
+  (deny network*)
+  """
+
+  static func execute(_ folder: URL, worker: URL, model: StemSet.Model,
+                      timeout: Duration = .seconds(900), grace: Duration = .seconds(2)) async throws {
     let process = Process()
     process.currentDirectoryURL = folder
-    process.executableURL = python
-    process.arguments = ["-I","-B",worker.path]
+    let launcher = URL(fileURLWithPath:"/usr/bin/sandbox-exec")
+    guard FileManager.default.isExecutableFile(atPath:launcher.path) else {
+      throw PlayerIssue("Stem isolation is unavailable on this Mac.")
+    }
+    let runtime = python.resolvingSymlinksInPath()
+    let prefix = runtime.deletingLastPathComponent().deletingLastPathComponent()
+    guard prefix.pathComponents.count >= 3 else { throw PlayerIssue("Invalid Python runtime.") }
+    let script = worker.resolvingSymlinksInPath()
+    let paths: [(String, URL)] = [
+      ("INTERPRETER",runtime), ("PYTHON",prefix), ("VENV",root.appendingPathComponent("venv")),
+      ("HUB",root.appendingPathComponent(model == .bs ? model.rawValue : "hf/hub")), ("MODELS",root.appendingPathComponent(model.rawValue)),
+      ("JOB",folder), ("WORKER",script)
+    ]
+    process.executableURL = launcher
+    // Foundation can shorten /private/var to /var. The kernel matches
+    // canonical paths, so resolve the physical directory for every rule.
+    var arguments = [String]()
+    for (name,url) in paths {
+      guard let resolved = realpath(url.path,nil) else {
+        throw PlayerIssue("Missing local separation resource.")
+      }
+      defer { free(resolved) }
+      arguments += ["-D",name+"="+String(cString:resolved)]
+    }
+    process.arguments = arguments + ["-p",profile,python.path,"-I","-B",script.path]
     process.qualityOfService = .utility
     process.environment = ["PATH":"/usr/bin:/bin","TMPDIR":folder.path,"HOME":folder.path,
       "HF_HOME":root.appendingPathComponent("hf").path,"HF_HUB_OFFLINE":"1",
       "HF_HUB_DISABLE_TELEMETRY":"1","TOKENIZERS_PARALLELISM":"false",
       "OMP_NUM_THREADS":"1","VECLIB_MAXIMUM_THREADS":"2"]
     process.standardOutput = FileHandle.nullDevice
+    process.standardInput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
     try Task.checkCancellation()
     try process.run()
-    let limit = ContinuousClock.now + .seconds(900)
+    let limit = ContinuousClock.now + timeout
     while process.isRunning {
       if Task.isCancelled || ContinuousClock.now >= limit {
-        process.terminate()
-        process.waitUntilExit()
+        // A cancelled task cannot sleep. Keep the grace period bounded even
+        // when Python ignores SIGTERM. Never wait indefinitely while holding
+        // the cross-process cache lock.
+        await Task.detached(priority:.utility) {
+          process.terminate()
+          let deadline = ContinuousClock.now + grace
+          while process.isRunning && ContinuousClock.now < deadline {
+            try? await Task.sleep(for:.milliseconds(25))
+          }
+          if process.isRunning {
+            let pid = process.processIdentifier
+            if pid > 1 { _ = kill(pid,SIGKILL) }
+            let stop = ContinuousClock.now + .seconds(1)
+            while process.isRunning && ContinuousClock.now < stop {
+              try? await Task.sleep(for:.milliseconds(25))
+            }
+          }
+        }.value
         try Task.checkCancellation()
         throw PlayerIssue("Local separation timed out.")
       }
@@ -92,9 +155,14 @@ enum StemWorker {
     try fm.createDirectory(at:job,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
     defer { try? fm.removeItem(at:job) }
     try stage(reader,spec,job)
-    try await execute(job,worker:worker)
+    try await execute(job,worker:worker,model:spec.model)
     for name in spec.model.parts {
-      let pcm = try PCMReader(job.appendingPathComponent(name+".wav"))
+      let output = job.appendingPathComponent(name+".wav")
+      let attributes = try fm.attributesOfItem(atPath:output.path)
+      guard attributes[.type] as? FileAttributeType == .typeRegular else {
+        throw PlayerIssue("Invalid separation output.")
+      }
+      let pcm = try PCMReader(output)
       guard pcm.length == reader.length, pcm.processingFormat.sampleRate == reader.processingFormat.sampleRate,
             pcm.processingFormat.channelCount == 2 else { throw PlayerIssue("Separation changed source timing.") }
     }
@@ -102,7 +170,7 @@ enum StemWorker {
     guard try StemSet.directory(url,root:root) == base else { throw PlayerIssue("Recording changed during separation.") }
     try fm.removeItem(at:job.appendingPathComponent("source.f32"))
     try fm.removeItem(at:job.appendingPathComponent("request.json"))
-    try JSONEncoder().encode(spec).write(to:job.appendingPathComponent("set.json"))
+    try JSONEncoder().encode(spec).write(to:job.appendingPathComponent("set.json"),options:.atomic)
     if fm.fileExists(atPath:final.path) {
       if (try? StemSet.open(spec.key,url,root:root)) != nil { return }
       _ = try fm.replaceItemAt(final,withItemAt:job)

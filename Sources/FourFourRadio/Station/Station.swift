@@ -37,11 +37,12 @@ private struct Journal: Codable {
   private var lastRefill: UUID?
   let work: DJWorkLog
   let reviews: SetReviewQueue
+  lazy var stemAllowance = StemAllowance(defaults)
   private lazy var stemJobs = makeStemJobs()
 
   private func makeStemJobs() -> RadioStems? {
     guard StemSeparationService.radioUsesDemucs || StemSet.Model.allCases.contains(where:\.ready) else { return nil }
-    return RadioStems(render: { try await StemSeparationService.prepareRadio($0) },
+    return RadioStems(allowance:stemAllowance,render: { try await StemSeparationService.prepareRadio($0) },
       completed: { [weak self] song, files in
         self?.passageScan.refreshStems(song,files:files)
       }) { [weak self] text in

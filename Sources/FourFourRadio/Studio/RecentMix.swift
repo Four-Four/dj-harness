@@ -212,6 +212,7 @@ final class RecentMix: @unchecked Sendable {
     let result = try PerformanceWindow.buffer(frames:length)
     var moments = [PerformanceMoment](), ids = Set<String>()
     for b in selection {
+      guard !b.afterBreak || b.first <= lo else { throw PlayerIssue("Choose a window on one side of the seek.") }
       guard !b.protected, let src = b.audio.floatChannelData, let dst = result.floatChannelData else {
         throw PlayerIssue("Choose an interval outside protected music.")
       }
@@ -263,8 +264,9 @@ final class RecentMix: @unchecked Sendable {
     for block in blocks {
       try Task.checkCancellation()
       guard !block.protected else { throw PlayerIssue("Choose an interval outside protected music.") }
+      guard !block.afterBreak || block.first <= offset else { throw PlayerIssue("Choose a cut on one side of the seek.") }
       if let channels {
-        guard let tap = block.capture, !block.afterBreak || block.first == a.first else {
+        guard let tap = block.capture else {
           throw PlayerIssue("Select a continuous interval inside a recent channel range.")
         }
         for channel in channels { ids.formUnion(tap.credits[channel] ?? []) }
@@ -294,7 +296,8 @@ final class RecentMix: @unchecked Sendable {
     let title = channels?.map { $0 == 6 ? "Shared return" : "Deck " + String($0) }.joined(separator:" + ")
     let cut = RadioSampleBank.Cut(key:"m-"+UUID().uuidString.prefix(10),name:label,id:lead,stem:nil,
       start_seconds:Double(offset)/MixDeck.hz,seconds:seconds,modified:nil,size:nil,title:title ?? "Master mix",
-      artist:RadioIdentity.title,masterIDs:ids.sorted(),sourceBeats:beats)
+      artist:RadioIdentity.title,masterIDs:ids.sorted(),
+      captureStage:channels == nil ? "master_post_limiter" : "channels_pre_limiter",sourceBeats:beats)
     return RadioSample(cut:cut,frames:frames,peak:peak,duration:seconds)
   }
 }

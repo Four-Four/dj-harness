@@ -27,6 +27,14 @@ struct StemStorage: Sendable {
 }
 
 struct StemStorageView: View {
+  let allowance: StemAllowance
+  @AppStorage private var minutes: Int
+
+  init(defaults: UserDefaults, allowance: StemAllowance) {
+    self.allowance = allowance
+    _minutes = AppStorage(wrappedValue:StemAllowance.defaultMinutes,StemAllowance.key,store:defaults)
+  }
+
   @State private var expanded = false
   @State private var request = UUID()
   @State private var summary: StemStorage?
@@ -36,6 +44,17 @@ struct StemStorageView: View {
     DisclosureGroup(isExpanded:$expanded) {
       if expanded {
         VStack(alignment:.leading,spacing:7) {
+          Picker("Local separation per hour",selection:$minutes) {
+            ForEach(StemAllowance.choices,id:\.self) { n in
+              Text(n == 0 ? "Off" : "\(n) min").tag(n)
+            }
+          }.fixedSize()
+          TimelineView(.periodic(from:.now,by:5)) { context in
+            let left = Int(allowance.remaining(context.date))
+            Text("Worker time remaining \(left/60)m \(left%60)s. Cached stems stay available. The model budget and Stem Upgrade are separate.")
+              .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+          }
+          Divider()
           if let summary {
             ProgressView(value:min(1,Double(summary.used)/Double(StemBudget.limit)))
             HStack {
@@ -78,7 +97,7 @@ struct StemStorageView: View {
           }
       }
     } label: {
-      Label("Stem storage",systemImage:"internaldrive").fontWeight(.medium)
+      Label("Stem processing and storage",systemImage:"internaldrive").fontWeight(.medium)
     }
   }
 }

@@ -142,7 +142,7 @@ extension Director {
       if dj.stems != nil {
         t.append(tool("request_stems",
           "Prepare one version locally for id or ids. Reuse its cache. Optional start_seconds and seconds select a window. sam_audio requires both and a target description. Repeat with check_only to query.",
-          ["id":prop("string"),"ids":["type":"array","items":prop("string")] as Object,
+          ["id":prop("string"),"ids":["type":"array","items":prop("string"),"maxItems":StemAllowance.capacity] as Object,
            "model":["type":"string","enum":["default","original"] + StemSet.Model.allCases.map(\.rawValue)] as Object,
            "target":prop("string"),"start_seconds":prop("number"),"seconds":prop("number"),
            "check_only":prop("boolean")],[]))

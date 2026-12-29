@@ -140,6 +140,7 @@ struct DeckPassage: Sendable {
     let duration: Double
     var sample: RadioSample?
     var stemFiles: [String:URL]?
+    var stemHold, answerHold: StemCache.Hold?
     var info: Object {
       var row: Object = ["deck":part.deck, "id":song.id, "cue_seconds":cue, "rate":rate,
                          "start":part.start,"end":part.end,"source":part.stem ?? "full"]
@@ -228,6 +229,7 @@ struct DeckPassage: Sendable {
               sample.cut.start_seconds == p.cue_seconds else {
           throw PlayerIssue("Unknown or changed sample. Check sample_bank and use its key.")
         }
+        try sample.cut.patch?.checkSteps(pattern)
         if let loop = sample.cut.loop {
           try loop.checkSources(songs,requireAll:true)
           // Place the original attacks on the actual lead grid, including on
@@ -267,6 +269,7 @@ struct DeckPassage: Sendable {
           draft.parts[k] = p
         }
       }
+      let hold = try selected?.hold()
       if let stem = p.stem {
         guard let url = (selected?.files ?? stems(song.url))[stem] else {
           throw PlayerIssue("No cached \(stem) for deck \(p.deck). Check available sources.")
@@ -331,6 +334,7 @@ struct DeckPassage: Sendable {
       }
       if p.loop_beats != nil { loopSeconds += seconds }
       var clip = Clip(part:p,song:song,source:source,cue:cue,rate:rate,offset:attack,duration:deck.duration)
+      clip.stemHold = hold
       if p.stem_moves?.isEmpty == false {
         let files = selected?.files ?? stems(song.url)
         guard StemLane.allCases.allSatisfy({ files[$0.rawValue] != nil }) else {

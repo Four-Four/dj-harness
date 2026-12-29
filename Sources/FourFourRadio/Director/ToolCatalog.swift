@@ -136,6 +136,10 @@ extension Director {
     if dj != nil && mixPoints { t += [findPassagesTool,comparisonTool(audio:canSendClips && playbackAudio)] }
     if let dj { t += djTools(filters: filters, memory: hasMemory, schedule: dj.canSchedule || metered,
                              listener: listener || metered, auditions: auditions, metered: metered, passages: mixPoints) }
+    if let dj, !dj.spoken, dj.recordingReview == nil, dj.inbox?.canPublish == true {
+      t.append(tool("post_chat","Post a short message to the listener now and keep working. Combine with other tool calls. For a future musical moment use chat_cues.",
+        ["message":["type":"string","maxLength":400] as Object],["message"]))
+    }
     if listener, dj?.playedSet != nil { t += notebookTools }
     if let dj, mixPoints {
       t += passageTools(audio: canSendClips && auditions && playbackAudio, live: dj.deckControl != nil, stems: dj.stems != nil)
@@ -162,8 +166,13 @@ extension Director {
                     ["result":prop("integer")],["result"]))
     }
     if listener, let dj, !dj.playing, dj.startOpening != nil {
-      t.append(tool("start_opening","Start one eligible record immediately for a requested new set. Replaces a paused set. Continue planning in this turn. Never for a question, a preview or a request to prepare for later.",
-                    ["id":prop("string")],["id"]))
+      var fields: Object = ["id":prop("string")]
+      if mixPoints {
+        fields["use_passages"] = DeckPassage.use
+        fields["start_at_cue"] = ["type":"boolean","description":"Start directly at the first prepared cue. Default plays from the beginning."]
+      }
+      t.append(tool("start_opening","Start an eligible record for a requested new set. Optional use_passages prepares the linked opening before playback and queues its other leads automatically. Replaces a paused set. Continue planning in this turn. Never for a question, a preview or a request to prepare for later.",
+                    fields,["id"]))
     }
     if playbackAudio && canSendClips { t.append(listenTool) }
     if dj?.recordingReview != nil {

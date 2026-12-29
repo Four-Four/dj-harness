@@ -15,13 +15,15 @@ struct DJTurn: Sendable {
   var spending: DJSpending?
   var deckControl: (@MainActor @Sendable (PassageCommand) async -> String)?
   var recordingReview: RecordingReview?
-  var startOpening: (@MainActor @Sendable (Song) async throws -> Playhead)?
+  var startOpening: (@MainActor @Sendable ([Song],[PassagePlayer]) async throws -> Playhead)?
   var playbackReceipts: [String] = []
   var stems: RadioStems?
   var chat = MixChat()
   var searches = DJSearchSets()
   var playedSet: PlayedSet?
   var sampleBank = RadioSampleBank()
+  var inbox: ListenerInbox?
+  var reserveBars = 0
   static let maxTracks = 15
 
   struct FollowUp: Sendable, Equatable {
@@ -31,6 +33,9 @@ struct DJTurn: Sendable {
 
     static let review = FollowUp(seconds: 0, purpose:
       "Review played transitions using saved listening notes and deck cues.")
+
+    static let arrange = FollowUp(seconds: 0, purpose:
+      "Prepared arrangements are running low. Check deck_status and extend or revise the set. Keep intentional solo time. Set plan_ahead_bars to 0 when finished.")
 
     static let ongoing = FollowUp(seconds: 0, purpose:
       "Check the set first. When it is ready, explore overlooked parts of the collection and research musical connections for future sets.")
@@ -111,6 +116,10 @@ struct DJTurn: Sendable {
 
   static func addWorkFields(to fields: inout Object, schedule: Bool, metered: Bool) {
     fields["activity"] = activitySchema
+    if schedule {
+      fields["plan_ahead_bars"] = ["type":"integer","minimum":0,"maximum":256,
+        "description":"Ask for a planning visit when fewer than this many arranged bars remain. Optional, within authorized research and spending. 0 stops these visits. Omit to keep current setting."] as Object
+    }
     fields["mix_question"] = ["type": "string", "maxLength": 240,
       "description": "One listener question about the last transition, only when mix_feedback_due is supplied."] as Object
     fields["suggested_mix_preferences"] = ["type": "string", "maxLength": MixPreferences.limit,

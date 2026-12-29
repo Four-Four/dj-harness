@@ -4,6 +4,14 @@ import AVFoundation
 /// One job gets its own directory. Python only sees decoded samples, rate,
 /// frame counts and the requested instrument. No network or API credentials.
 enum StemWorker {
+  enum Failure: LocalizedError {
+    case worker(Int32)
+    var errorDescription: String? {
+      switch self {
+      case .worker(let code): "Local separator exited with status \(code). Check the model installation."
+      }
+    }
+  }
   static let root = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
     .appendingPathComponent("DJ Harness/Separation/v1",isDirectory:true)
   static let python = root.appendingPathComponent("venv/bin/python")
@@ -136,11 +144,11 @@ enum StemWorker {
       try? await Task.sleep(for:.milliseconds(120))
     }
     try Task.checkCancellation()
-    guard process.terminationStatus == 0 else { throw PlayerIssue("Local separation failed.") }
+    guard process.terminationStatus == 0 else { throw Failure.worker(process.terminationStatus) }
   }
 
   static func render(_ url: URL, _ spec: StemSet, root: URL = StemSet.folder,
-                     worker: URL = script) async throws {
+                     worker: URL = script, batch: StemBudget.Batch? = nil) async throws {
     let fm = FileManager.default
     let base = try StemSet.directory(url,root:root)
     if (try? StemSet.open(spec.key,url,root:root)) != nil { return }
@@ -149,7 +157,13 @@ enum StemWorker {
     try Task.checkCancellation()
     if (try? StemSet.open(spec.key,url,root:root)) != nil { return }
     let reader = try PCMReader(url)
-    try StemBudget.check(root,frames:reader.length,rate:reader.processingFormat.sampleRate,set:spec)
+    let hz = reader.processingFormat.sampleRate
+    guard reader.length > 0, reader.length <= 90_000_000, hz > 0, hz <= 96000, Int(exactly:hz) != nil,
+          Double(reader.length) <= 1800*hz else { throw PlayerIssue("Unsupported recording length or rate.") }
+    guard ((spec.start ?? 0)+(spec.seconds ?? 0))*hz <= Double(reader.length)+0.5 else {
+      throw PlayerIssue("The requested separation window runs past the end of the track.")
+    }
+    try StemBudget.check(root,frames:reader.length,rate:hz,set:spec,batch:batch)
     let job = base.appendingPathComponent("job-" + UUID().uuidString)
     let final = base.appendingPathComponent(spec.key)
     try fm.createDirectory(at:job,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])

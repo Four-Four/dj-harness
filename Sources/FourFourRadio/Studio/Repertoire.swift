@@ -70,6 +70,7 @@ struct Repertoire {
     var grooveBeats: Double?
     var grooveBand: GrooveBand?
     var grooveDetected: Int?
+    var stemSources: [String:String]?
 
     // Older groove entries stored the cut and BPM, without an explicit span.
     var storedGroove: GrooveMeasurement? {
@@ -252,9 +253,15 @@ extension PassageStudio {
           versions[id] = version
           credits[id] = song.artist+" "+song.title
         }
-        let entry = Repertoire.Entry(name:name,notes:text("notes"),feedback:text("feedback"),adapt:text("adapt"),
+        var entry = Repertoire.Entry(name:name,notes:text("notes"),feedback:text("feedback"),adapt:text("adapt"),
           draft:score?.draft,pair:pair,cuts:samples.values.map(\.cut),groove:rhythm?.hits,bpm:tempo ?? score?.bpm,
           files:versions,credits:credits,grooveBeats:rhythm?.span,grooveBand:rhythm?.band,grooveDetected:rhythm?.detected)
+        for (id,_) in entry.stemReferences {
+          if let song = active[id] ?? library.byID[id] {
+            if entry.stemSources == nil { entry.stemSources = [:] }
+            entry.stemSources?[id] = try StemSet.directory(song.url).lastPathComponent
+          }
+        }
         try repo.store(entry,new:samples)
         return entry
       }

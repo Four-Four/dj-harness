@@ -12,12 +12,14 @@ Call `groovebox` with `{}` to list instruments and voices. Call it with a name a
 {"name":"Low rim","patch":{"voice":"rim","start_hz":700,"hz":410,"decay_ms":110,"drive":0.15}}
 ```
 
-A lane can use any of the eleven voices directly. Choose `kick`, `snare`, `clap`, `hat`, `open_hat`, `shaker`, `rim`, `tom`, `bell`, `tone` or `noise`. Each voice has its own default sound. A patch can override the final frequency (`hz`), initial frequency (`start_hz`), pitch sweep time, attack and decay (`sweep_ms`, `attack_ms`, `decay_ms`), noise mix, low-pass cutoff (`cutoff_hz`) and drive. The noise and drive controls range from 0 to 1.
+A lane can use any of the nine voices directly. Choose `kick`, `snare`, `clap`, `hat`, `open_hat`, `shaker`, `rim`, `tom` or `noise`. Each voice has its own default sound. A patch can override the final frequency (`hz`), initial frequency (`start_hz`), pitch sweep time, attack and decay (`sweep_ms`, `attack_ms`, `decay_ms`), noise mix, low-pass cutoff (`cutoff_hz`) and drive. The noise and drive controls range from 0 to 1.
+
+The sampler rejects the old `bell` and `tone` presets, melodies played on synthetic kicks, rims or toms, and generated hits dominated by a steady sine tone. The checks also apply to saved patches when the player prepares them again. Replace a rejected sound with a percussion or instrument cut. The DJ brief also asks the model to avoid toy keyboard sounds in recorded samples.
 
 For an original oscillator, supply one cycle as 4–128 equally spaced values in the range −1 to 1. The player interpolates between values, including the wrap back to the first point.
 
 ```json
-{"name":"Soft wood","patch":{"wave":[0,0.9,0.46,0.35,0,-0.9,-0.46,-0.35],"hz":330,"decay_ms":160}}
+{"name":"Soft wood","patch":{"wave":[0,0.9,0.46,0.35,0,-0.9,-0.46,-0.35],"hz":330,"start_hz":640,"sweep_ms":28,"noise":0.25,"decay_ms":160}}
 ```
 
 The model can also send an original one-shot in the tool arguments. Supply only `pcm16` and `sample_rate` inside `patch`. Use base64-encoded mono, signed 16-bit little-endian PCM without a file header. The rate is 8,000–48,000 Hz. The minimum length is 20 ms. The maximum is 8,192 samples, about 341 ms at 24 kHz. Model output limits may be lower. A patch or single cycle usually takes far fewer tokens. DJ Harness accepts no file paths, download URLs or executable code here.

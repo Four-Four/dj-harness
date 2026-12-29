@@ -143,6 +143,7 @@ struct RadioSample: Sendable {
   let duration: Double
   var rhythm: DrumLoop.Rhythm?
   var monitorTrimDB: Double?
+  var stemHold: StemCache.Hold?
 
   static func read(_ song: Song, name: String, stem: String?, start: Double, seconds: Double,
                    saved: Cut? = nil, stemSet: String? = nil, allowSilence: Bool = false, sourceBeats: Double? = nil,
@@ -159,6 +160,7 @@ struct RadioSample: Sendable {
     let file: PCMReader
     let stem, key: String?
     let spec: StemSet?
+    var hold: StemCache.Hold?
     let modified: Date?
     let size: Int?
 
@@ -174,6 +176,7 @@ struct RadioSample: Sendable {
         let selected: StemSet.Cached?
         if let set { selected = set == "original" ? nil : try StemSet.open(set,song.url) }
         else { selected = preferBest ? StemSet.best(song.url) : nil }
+        hold = try selected?.hold()
         spec = selected?.spec
         guard StemSet.parts.contains(stem), let source = (selected?.files ?? stems(url))[stem] else {
           throw PlayerIssue("No cached \(stem) stem. Check layer_sources for available stems.")
@@ -251,7 +254,7 @@ struct RadioSample: Sendable {
     }
     guard allowSilence || peak > 0.00001 else { throw PlayerIssue("This cut is silent. Try another source time.") }
     try Task.checkCancellation()
-    return Self(cut:cut,frames:audio,peak:peak,duration:duration)
+    return Self(cut:cut,frames:audio,peak:peak,duration:duration,stemHold:source.hold)
   }
 
   static func checkAlignment(_ seconds: Double, with original: URL) throws {

@@ -17,7 +17,7 @@ struct ReferenceTests {
     defer { defaults.removePersistentDomain(forName:domain) }
     let ledger = DJSpending(defaults)
     ledger.configure(.openAI,engine.model,.apiKey)
-    var dj = DJTurn(messages:[],playing:true,canSchedule:true,deckControl:{ _ in "Ready" },stems:RadioStems(render:{ _ in [:] },report:{ _ in }),playedSet:PlayedSet())
+    var dj = DJTurn(messages:[],playing:true,canSchedule:true,deckControl:{ _ in "Ready" },stems:RadioStems(render:{ _ in [:] },report:{ _ in }),playedSet:PlayedSet(),inbox:ListenerInbox { _ in true })
     let tools = engine.tools(allowed:nil,includeWeb:false,hasMemory:true,playbackAudio:true,
                              mixPoints:true,dj:dj,hasAuditions:true)
     let data = try JSONSerialization.data(withJSONObject:tools,options:[.prettyPrinted,.sortedKeys,.withoutEscapingSlashes])

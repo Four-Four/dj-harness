@@ -1,6 +1,6 @@
 # DJ Harness technical reference
 
-**Standalone Mac app, version 1.0, build 129**
+**Standalone Mac app, version 1.0, build 133**
 
 The [reference test](../Tests/FourFourRadioTests/ReferenceTests.swift) exports the tool definitions and example brief from the app.
 
@@ -89,7 +89,7 @@ Source — [DJTurn](../Sources/FourFourRadio/Director/DJTurn.swift), [DirectedQu
 
 ## 2. Model API and prompt construction
 
-`Director.tools` assembles the available functions for each request. The expanded build 129 listener example contains 38 local functions. Opening a new set and reviewing a saved recording have their own configurations. Provider web search is separate. The application may narrow the list while it waits for a search or a final selection.
+`Director.tools` assembles the available functions for each request. The expanded build 133 listener example contains 40 local functions. Opening a new set and reviewing a saved recording have their own configurations. Provider web search is separate. The application may narrow the list while it waits for a search or a final selection.
 
 | Connection | Request and result format |
 | --- | --- |
@@ -184,7 +184,11 @@ Source — [PassageIndex](../Sources/FourFourRadio/Library/PassageIndex.swift), 
 | `use_auditions` | Select returned versions for adjacent pairs. Use at most eight IDs and one version per incoming recording. |
 | `use_passages` | Schedule up to four prepared arrangements in lead order. Avoid assigning a pair and a passage to the same handover. |
 
-When you ask to start a set, the DJ can call `start_opening` with one library ID and plan the next records while the opener plays. For a layered opening it can prepare the whole passage first. The tool can replace a paused set. It is unavailable while music is playing.
+The DJ can start a requested set with one library ID or prepare several sections before playback. With `start_opening`, pass the first ID and `use_passages`. The player prepares the linked leads and starts the set. Use `start_at_cue:true` to begin at the first arranged cue. The DJ can continue planning in the same turn. The tool can replace a paused set. It is unavailable during playback.
+
+Chat messages reach the active DJ turn at the next model request. A message arriving during the final response gets a follow-up turn. Use `/now` followed by a new direction to interrupt the current task. The play, pause and skip controls work directly.
+
+During a live text conversation the DJ can send `post_chat` alongside other tool calls. The player displays one message of up to 400 characters per response. A listener update that arrived before delivery takes priority. A scheduled `chat_cues` line appears when the corresponding beat plays, even while a model request is in progress. A new direction invalidates old cues. Long silences can add a reminder to the next request already scheduled. The reminder never starts a separate model request. The status row tracks the most recent action and time since the last model response, including tool calls.
 
 ### Constrain a transition
 
@@ -307,6 +311,33 @@ Read `deck_status` before changing a running arrangement. Output can already con
 | `scheduled` and `order` | Pending scores and current track order. |
 | `next_start` | The final reserved lead and its first usable source times after tempo recovery. Check `earliest_cue_seconds` and `earliest_downbeat_seconds`. |
 
+### Prepare linked sections
+
+Use `arrange_set` for one to four linked sections. Each section accepts the same `parts`, `bus` and `chat_cues` as `compose_passage`, or a single prepared `passage` ID. Each section starts on a different record. End the first section on the record that starts the second. Include any work within that record in the second section.
+
+```json
+{
+  "sections": [
+    {"passage": "DRAFT_A_TO_B"},
+    {"join": "bar", "parts": [
+      {"deck": 1, "id": "B", "start": 0, "end": 48, "lead_beat": 0, "moves": [{"beat": 32, "gain": 1}, {"beat": 48, "gain": 0}]},
+      {"deck": 3, "id": "D", "cue_seconds": 8, "start": 0, "end": 32, "loop_beats": 4, "moves": [{"beat": 0, "low": 0}]},
+      {"deck": 2, "id": "C", "cue_seconds": 16, "start": 16, "end": 64, "lead_beat": 40, "moves": [{"beat": 16, "gain": 0, "low": 0}, {"beat": 48, "gain": 1, "low": 1}]}
+    ]}
+  ]
+}
+```
+
+Here `join` resolves B’s cue on its first safe downbeat after the preceding section. Use `beat` for the first safe beat, or give an explicit `cue_seconds` and omit `join`. The returned IDs can be rehearsed and revised separately. A failed section leaves earlier drafts available.
+
+For live playback, add `"schedule":true`. The player checks every section against the render clock, existing reservations and track order before committing the batch. If the queue ends at B, add `"append_ids":["C"]` to queue C at the same time. If a check fails, the batch leaves the old reservations and queue intact. Check the receipt. To edit an existing pending section in a later turn, use its scheduled ID as `based_on` in `compose_passage`. Schedule the revised draft to replace the pending one.
+
+### Monitor the time available to plan
+
+`deck_status.coverage` reports the remaining linked scores in bars and seconds. `continuous_bars` ends at the first stretch of free playback. `first_gap_bars` measures that stretch. `arranged_bars` sums the remaining score lengths, including scored solos. It excludes the gaps and any reserved sections beyond an unplanned handover. The Activity panel shows the arranged bars and queue count separately.
+
+Set `plan_ahead_bars` on `reply` or `choose_tracks` to request more planning when coverage falls below that many bars. The request uses the current research permissions and hourly budget. The player waits for progress or another lead before asking again. A scheduled visit takes priority. Use zero to stop these requests.
+
 ### Arm or revise a score
 
 Use `schedule_passage` for leads already in queue order. To remove a pending score, supply its `passage` ID and `cancel:true`. For leads being added now, pass the prepared IDs to `choose_tracks`. Check `recent` for receipts. Scheduling alone does not confirm playback.
@@ -369,9 +400,9 @@ Supply `answer` on a non-lead part. The source must be one part on another deck 
 
 ### Separate or reuse a source
 
-Use `layer_sources` to find material or check known IDs. `request_stems` accepts one `id` or up to eight distinct `ids`. Set `check_only:true` to inspect readiness without starting a job. The station runs one local separation job at a time. A request can return a queue position. Wait for the required files before preparing the passage.
+Use `layer_sources` to find material or check known IDs. `request_stems` accepts one `id` or up to 12 distinct `ids`. Set `check_only:true` to inspect readiness without starting a job. The station runs one local separation job at a time. A request can return a queue position. Wait for the required files before preparing the passage.
 
-The initial DJ context and `deck_status` with `compact:true` or a nonempty list of up to eight `stem_ids` include `stem_worker` with `outstanding`, `capacity` and `remaining_seconds`. At most eight station jobs can be outstanding. Duplicate requests reuse the same job. Cached results remain available when the queue is full or the hourly allowance runs out. The default allowance is 15 minutes. Settings also offers Off, 5, 30 and 60 minutes. The station charges time from job start through completion, including cache lock waits, failures and cancellation. Completed jobs count for an hour after they finish. The balance survives a chat reset and app restart. On exhaustion the station cancels active work and drops pending jobs. The batch upgrade utility runs separately.
+The initial DJ context and `deck_status` with `compact:true` or a nonempty list of up to 12 `stem_ids` include `stem_worker` with `outstanding`, `capacity` and `remaining_seconds`. At most 12 station jobs can be outstanding. Duplicate requests reuse the same job. Cached results remain available when the queue is full or the hourly allowance runs out. The default allowance is 15 minutes. Settings also offers Off, 5, 30 and 60 minutes. The station charges time from job start through completion, including cache lock waits, failures and cancellation. Completed jobs count for an hour after they finish. The balance survives a chat reset and app restart. On exhaustion the station cancels active work and drops pending jobs. The batch upgrade utility runs separately.
 
 The optional MLX worker starts with an isolated Python environment and a macOS sandbox. It receives staged audio, no credentials and no network access. The job folder is its only writable data directory. If the sandbox cannot start, the job fails. Cancellation, exhaustion or a 15-minute timeout requests termination. An unresponsive worker gets two seconds to exit before forced termination. The installer uses separate hash lists for runtime and build dependencies.
 
@@ -427,7 +458,7 @@ The engine mixes stereo at 48,000 frames per second. An ordinary block contains 
 
 ### Output routes
 
-| Route in build 129 | Backend and scheduled lead |
+| Route in build 133 | Backend and scheduled lead |
 | --- | --- |
 | Built-in or Bluetooth | `RadioQueueOutput` uses Audio Queue with a 0.5 second target. |
 | AirPlay | Select AirPlay as the Mac output first. Audio Queue targets three seconds of queued audio. |
@@ -622,7 +653,7 @@ The [worker](../Scripts/SeparateAudio.py) runs locally with the model hub offlin
 
 Build `Stem Upgrade.app` with `sh Scripts/build-stem-upgrade.sh`. It matches the original 4/4, 4/4 radio and DJ Harness caches against the local library index. Choose FT or BS-RoFormer and click Start. The utility reads the source recordings again. It leaves older versions and the library intact. Pause after a track, or quit and resume later. Each scan skips existing results. A source that is offline or no longer matches its fingerprint is skipped.
 
-DJ Harness automatically prepares an upgrade when the current or next track already has an older Demucs or HPSS cache. This also applies when making a new sample from the default stems. Without a ready upgrade the legacy files remain playable. Both apps share a writer lock. The versioned cache has a 256 GB budget, separate from the old caches. At capacity the batch stops without deleting audio. See `~/Library/Application Support/DJ Harness/Separation/v1/upgrade.log` for progress and failures.
+DJ Harness automatically prepares an upgrade when the current or next track already has an older Demucs or HPSS cache. This also applies when making a new sample from the default stems. Without a ready upgrade the legacy files remain playable. The apps share a writer lock and a stem cache limit. It defaults to 256 GB and can be changed in **Settings → Music source → Stem processing and storage**. Changing the limit has no immediate effect on files. On the next separation the player estimates space for the missing versions in the batch. It reserves the largest temporary input, allows 2 GB of free disk space and aims for another 1 GB of cache headroom. It removes complete separations in order of last use until the batch fits. Playback, queued tracks, scores in use and saved repertoire references are protected. Library scans and status checks do not change the order. Older sets initially use their creation timestamp. If only part of the batch fits, the player prioritises the current job. The separate bulk upgrader stops at the limit to avoid replacing recently prepared work. The original Demucs cache is separate. See `~/Library/Application Support/DJ Harness/Separation/v1/upgrade.log` for progress and failures.
 
 ### Add a model tool
 
@@ -656,7 +687,7 @@ Source — [PassageStartTests](../Tests/FourFourRadioTests/PassageStartTests.swi
 
 ## 18. Tool index for library and turn control
 
-These 18 functions appeared in a listener request with library memory, a set log and transport controls available. Analysed mix points and listening clips were off. The required fields come from the exported function definitions. A dash means the schema has no required top-level field. The selected operation can require additional arguments.
+These 19 functions appear in a live text request with library memory, a set log and transport controls available. Analysed mix points and listening clips were off. The required fields come from the exported function definitions. A dash means the schema has no required top-level field. The selected operation can require additional arguments.
 
 | Function | Required fields | Result or effect |
 | --- | --- | --- |
@@ -668,6 +699,7 @@ These 18 functions appeared in a listener request with library memory, a set log
 | `explore_connections` | `seed_id` | Find links from a known track. |
 | `preview_transition` | `from`, `to` | Estimate entry and exit for a pair. |
 | `choose_tracks` | `ids` | Return tracks and queue instructions. |
+| `post_chat` | `message` | Post a short message and continue planning. |
 | `reply` | — | Finish the turn with the existing queue. |
 | `recall_notes` | — | Search the library notebook. |
 | `save_note` | `key`, `text`, `source` | Write or replace a sourced note. |
@@ -689,7 +721,7 @@ Source — [Function definitions](tool-schemas.json), [ToolCatalog](../Sources/F
 
 ### Analysed mix points
 
-With live deck control and stem preparation available, enabling analysed mix points adds the following 16 functions. These operations can use local analysis without a listening clip.
+With live deck control and stem preparation available, enabling analysed mix points adds the following 17 functions. These operations can use local analysis without a listening clip.
 
 | Function | Required fields | Result or effect |
 | --- | --- | --- |
@@ -701,6 +733,7 @@ With live deck control and stem preparation available, enabling analysed mix poi
 | `check_plan` | `order` | Check cues, availability and timing before scheduling. |
 | `compare_stems` | `choices`, `seconds` | Measure or listen to separated parts. |
 | `compare_transitions` | `seconds`, `variants` | Measure alternative local renders. |
+| `arrange_set` | `sections` | Prepare linked arrangements and optionally schedule them together. |
 | `compose_passage` | — | Resolve, read or change a draft. |
 | `check_handoff` | `passage`, `beat`, `seconds` | Measure attacks at a lead change. |
 | `deck_status` | — | Read clocks, reservations and receipts. |
@@ -792,11 +825,12 @@ let songs = decision.songs(in: catalog)
 | Command | Producer operation |
 | --- | --- |
 | `status`, `nextStart` | Read the playing state, pending scores or earliest available start. Status includes the last eight receipts. |
+| `armBatch`, `queuedScore` | Commit a group of prepared scores or read a copy of a pending score. |
 | `validate`, `arm`, `cancel` | Check the proposed sequence, install a prepared player or remove a waiting score. |
 | `snapshot`, `revise`, `release` | Capture live state for an edit, change the score or finish on the current lead. |
 | `delay` | Move delay parameters without replacing the running score. |
 
-Validation returns an empty string on success. A seek can invalidate the result before the next command. For a failed command, inspect the returned message before asking for a new snapshot.
+During a long turn, `status` refreshes the deck IDs that the current session can schedule against. A normal lead change can therefore proceed. Seeking or redirecting playback invalidates the old session. Validation returns an empty string on success. A seek can invalidate the result before the next command. For a failed command, inspect the returned message before asking for a new snapshot.
 
 Source — [Selection](../Sources/FourFourRadio/Director/Selection.swift), [DJTurn](../Sources/FourFourRadio/Director/DJTurn.swift), [PassageOutput](../Sources/FourFourRadio/Studio/PassageOutput.swift), [Output](../Sources/FourFourRadio/Audio/Output.swift).
 

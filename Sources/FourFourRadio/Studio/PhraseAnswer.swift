@@ -63,6 +63,7 @@ struct PhraseAnswer: Codable, Equatable, Sendable {
       let cacheKey = String(j) + "_" + (spec.stem_set ?? "original")
       if levels[cacheKey] == nil {
         let input = try RadioSample.Input(key.song,stem:p.stem ?? "vocals",set:spec.stem_set,stems:stems)
+        clips[j].answerHold = input.hold
         let duration = Double(span)*beat*key.rate
         var measured = [Float]()
         let chunks = max(1,Int(ceil(duration/7.9)))

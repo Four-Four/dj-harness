@@ -9,7 +9,7 @@ staging=$(mktemp -d "$destination/.upgrader.XXXXXX")
 app="$staging/Stem Upgrade.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$project/.build/UpgradeModules"
 swiftc -swift-version 5 -O -module-cache-path "$project/.build/UpgradeModules" \
-    "$src/Audio/PCMReader.swift" "$src/Studio/StemSet.swift" "$src/Studio/StemBudget.swift" "$src/Studio/StemWorker.swift" \
+    "$src/Audio/PCMReader.swift" "$src/Studio/StemSet.swift" "$src/Studio/StemBudget.swift" "$src/Studio/StemCache.swift" "$src/Studio/StemWorker.swift" \
     "$project/Tools/StemUpgrade/"*.swift -o "$app/Contents/MacOS/StemUpgrade"
 cp "$project/Scripts/SeparateAudio.py" "$project/AppResources/DJHarness.icns" "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<'PLIST'

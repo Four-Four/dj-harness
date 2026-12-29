@@ -30,6 +30,7 @@ struct Selection {
   var mixQuestion: String?
   var suggestedMixPreferences: String?
   var caughtUp = false
+  var reserveBars: Int?
 
   mutating func applyWork(_ args: Object, turn: DJTurn, listenerTurn: Bool) {
     if listenerTurn, let text = args["suggested_mix_preferences"] as? String {
@@ -40,6 +41,9 @@ struct Selection {
       if clean.count <= 240 { mixQuestion = clean.nonempty }
     }
     if let text = args["activity"] as? String { activity = String(DJTurn.clean(text).prefix(450)).nonempty }
+    if let n = args["plan_ahead_bars"] as? Int, (0...256).contains(n), turn.canSchedule || n == 0 {
+      reserveBars = n
+    }
     guard turn.canSchedule else { return }
     followUp = DJTurn.FollowUp(args["check_back"])
     caughtUp = turn.followUp != nil && followUp == nil && args["caught_up"] as? Bool == true

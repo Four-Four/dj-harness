@@ -171,7 +171,7 @@ struct Panel: View {
         }
       }
       HStack {
-        Text("Cache  \(gb(session.inventory.cachedBytes)) / 256 GB")
+        Text("Cache  \(gb(session.inventory.cachedBytes)) / \(StemBudget.selectedGB()) GB")
         Spacer()
         Text("Remaining  ≈ \(gb(session.bytesRemaining))")
       }.font(.callout).foregroundStyle(.secondary).monospacedDigit()

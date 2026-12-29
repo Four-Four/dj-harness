@@ -102,6 +102,11 @@ struct DirectorMessage: Identifiable, Sendable {
           return [name,stem,at,choice["stem_set"] as? String].compactMap { $0 }.joined(separator:" · ")
         }
         text = (songs + ["model","target"].compactMap { args[$0] as? String } + versions).filter { !$0.isEmpty }.joined(separator:"\n")
+      case "post_chat": text = DJTurn.clean(args["message"] as? String ?? "")
+      case "arrange_set":
+        let sections = (args["sections"] as? [Object]) ?? []
+        let action = args["schedule"] as? Bool == true ? "Schedule" : "Prepare"
+        text = action + " " + String(sections.count) + (sections.count == 1 ? " section" : " sections")
       case "groovebox":
         let label = args["name"] as? String ?? args["based_on"] as? String ?? "Browse instruments"
         let lanes = (args["lanes"] as? [Object] ?? []).compactMap { lane -> String? in
@@ -277,6 +282,9 @@ extension Director {
   private(set) var trimmed = false
   private var bytes = 0
   private var run = UUID()
+  private(set) var latestAction: String?
+  private(set) var lastResponse = Date()
+  private(set) var replies = 0
 
   func clear() {
     run = UUID()
@@ -290,10 +298,19 @@ extension Director {
   func begin(model: String, reset: Bool = false) -> DirectorMessage.Sink {
     if reset { clear() }
     run = UUID()
+    latestAction = nil
+    replies = 0
+    lastResponse = Date()
     active = true
     status = model
     return { [weak self, run] message in
       guard let self, self.run == run, self.active else { return }
+      if message.usage != nil {
+        self.replies += 1
+        self.lastResponse = message.date
+      } else if message.sender != RadioIdentity.title, let action = DJWork.liveLabel(for:message.title) {
+        self.latestAction = action
+      }
       self.bytes += message.size
       self.entries.append(message)
       while self.entries.count > 1 && (self.entries.count > 500 || self.bytes > 16 * 1024 * 1024) {

@@ -6,19 +6,20 @@ enum Groovebox {
     To trade hits gradually, use groovebox with based_on and morph_to (two equal-length pattern keys), cycles:8 and an optional name or bpm. Match lane names for replacements. Offbeat hits change before strong beats. You can use grids, hits or borrowed grooves. Up to 12 lanes total, 3–32 cycles, 64 beats, 40 seconds. The resulting single pad runs the entire change. Rehearse any section before scheduling.
     To borrow timing and accents, try a groovebox lane like {"name":"answer","sound":"rim","groove":{"key":"PAD","band":"high","gate":0.125}}. The Mac measures the pad locally once and plays only sound. Band full, low or high estimates attacks, not instruments. Use source bpm inside groove for a cut in seconds. Beat cuts know their length. Use min_velocity to drop weak hits. Borrowed hits keep their timing even with pattern swing. To try another sound, send based_on plus only the lane name and sound. Save rhythm alone via repertoire with action save, name, key, groove_only:true. Reuse via groove:{"item":"ITEM"}.
     To rearrange a sample_bank batch on ONE lane, use its slice_set as sound. Example {"name":"Reply","beats":4,"lanes":[{"name":"chops","sound":"SLICE_SET","order":[1,2,0,-4,1,1,7,8],"step_beats":0.5}]}. Numbers select the original slices, 0 rests, negatives reverse. Use 0 for skipped slices. The order repeats. It fits each step at the lead tempo without changing pitch (50–200% of source duration). For faster cuts or a native-speed stutter use fit:false. Audition with check_key or hear_key at the intended bpm.
-    groovebox is your offline drum machine and sequencer. Design sounds with patch (voice and controls or a short wave cycle are cheaper than raw PCM). Combine voices, library/stem cuts and patches in lanes. Example {"name":"Air","beats":4,"lanes":[{"name":"metal","sound":"hat","grid":"..X...x...X...3."}]}. A pattern key alone in sampler on deck 5 loops at the lead tempo with independent hit pitch. Each pattern takes one pad. Use additional pads for separate EQ or sends. Sidechain sees channel 5 as a whole. Inspect or vary with based_on. You can prepare these at any time, preview with sample_bank hear_key when audio is available, rehearse in context and save via repertoire. Nothing plays until scheduled. Use your judgement.
+    Never put toy-keyboard beeps, pitched blips, electronic doorbells or bouncy preset melodies on the sampler. This includes custom patches, PCM, transposed drums, library cuts and saved patterns. For a melodic answer, cut a real instrument or phrase from a record. For hand percussion, look for a suitable drum stem. Keep synthetic drums percussive. If a sound is borderline, hear it in the mix when possible, swap it or leave it out.
+    groovebox is your offline drum machine and sequencer. Design percussion with patch. Combine voices, library/stem cuts and patches in lanes. Example {"name":"Air","beats":4,"lanes":[{"name":"metal","sound":"hat","grid":"..X...x...X...3."}]}. A pattern key alone in sampler on deck 5 loops at the lead tempo with independent hit pitch. Each pattern takes one pad. Use additional pads for separate EQ or sends. Sidechain sees channel 5 as a whole. Inspect or vary with based_on. You can prepare these at any time, preview with sample_bank hear_key when audio is available, rehearse in context and save via repertoire. Nothing plays until scheduled. Use your judgement.
     """
   static var fields: Object {
     let text: Object = ["type":"string"]
     func number(_ a: Double, _ b: Double) -> Object { ["type":"number","minimum":a,"maximum":b] }
     let unit = TransitionFX.unit
     let synth: Object = [
-      "voice":["type":"string","enum":DrumPatch.Voice.allCases.map(\.rawValue)] as Object,
+      "voice":["type":"string","enum":DrumPatch.percussion.map(\.rawValue)] as Object,
       "hz":number(20,4000),"start_hz":number(20,8000),"sweep_ms":number(1,1000),
       "attack_ms":number(0,500),"decay_ms":number(20,3000),"noise":unit,
       "cutoff_hz":number(60,20000),"drive":unit,
       "wave":["type":"array","minItems":4,"maxItems":128,"items":number(-1,1),
-              "description":"One original periodic waveform cycle, evenly spaced. Defaults to tone."] as Object,
+              "description":"One original waveform cycle for a textured percussion hit. Avoid simple periodic tones."] as Object,
       "pcm16":["type":"string","maxLength":21848,"description":"Alternatively supply only base64 signed 16-bit LE mono PCM and sample_rate. Original one-shot, 20 ms to 8192 samples."] as Object,
       "sample_rate":["type":"integer","minimum":8000,"maximum":48000] as Object]
     let lane: Object = [
@@ -76,7 +77,7 @@ enum Groovebox {
 
 extension Director {
   func grooveboxTool() -> Object {
-    tool("groovebox","List instruments with {}. Give name and either patch or lanes. Use grid, timed hits, slice order or groove per lane. Defaults 4 beats, preview 120 bpm, lane gain 0.7. based_on alone reads a key. To make a new version send based_on with changed patch fields or replacement lanes by name, optional remove names. A lane with only name and sound substitutes the sound and keeps its settings. Returns a reusable sampler key. No playback.",Groovebox.fields,[])
+    tool("groovebox","List instruments with {}. No toy keyboard sounds, beeps or pitched drum melodies. Give name and either patch or lanes. Use grid, timed hits, slice order or groove per lane. Defaults 4 beats, preview 120 bpm, lane gain 0.7. based_on alone reads a key. To make a new version send based_on with changed patch fields or replacement lanes by name, optional remove names. A lane with only name and sound substitutes the sound and keeps its settings. Returns a reusable sampler key. No playback.",Groovebox.fields,[])
   }
 }
 
@@ -87,7 +88,7 @@ extension PassageStudio {
     let saved = bank.saved
     if args.isEmpty {
       let items = saved.reversed().filter(\.isInstrument).map { ["key":$0.key,"name":$0.name,"kind":$0.loop == nil ? "patch" : "pattern"] }
-      return try Director.json(["instruments":items,"voices":DrumPatch.Voice.allCases.map(\.rawValue)] as Object)
+      return try Director.json(["instruments":items,"voices":DrumPatch.percussion.map(\.rawValue)] as Object)
     }
     try Groovebox.validateKeys(args)
     guard !args.values.contains(where:{ $0 is NSNull }) else {

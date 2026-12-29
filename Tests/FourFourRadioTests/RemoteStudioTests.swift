@@ -113,7 +113,7 @@ struct RemoteStudioTests {
     defer { try? FileManager.default.removeItem(at:f.root) }
     let a = try f.tone("a",220), lib = Catalog([a]), studio = PassageStudio()
     let old = try await kit.instrument(studio,["name":"R","patch":["voice":"rim"]])
-    let new = try await kit.instrument(studio,["name":"B","patch":["voice":"bell"]])
+    let new = try await kit.instrument(studio,["name":"B","patch":["voice":"snare"]])
     let sampler: Object = ["key":old.cut.key,"root":"C4","hits":[["beat":0.25,"note":"E4"] as Object],"repeat_beats":2]
     let part: Object = ["deck":5,"start":0,"end":8,"sampler":sampler,"moves":[["beat":0,"echo":0.2,"gain":0.4]]]
     let orig = try await studio.compose(["parts":[kit.root,part],"save_as":"orig"],library:lib,active:[:],known:{_ in true})

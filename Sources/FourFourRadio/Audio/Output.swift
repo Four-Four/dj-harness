@@ -12,6 +12,7 @@ struct OutputState {
   var failedTrack: String?
   var lastSeek: UUID?
   var passageOrigin: PassageOrigin?
+  var coverage = PerformanceCoverage()
   var routeStatus = RadioOutputStatus.idle
   var playbackRoute: RadioOutputRoute?
   var mixPoints = MixPointStatus.idle
@@ -420,14 +421,17 @@ final class Output {
           let j = order.firstIndex { $0.id == b.score.first.song.id } ?? order.count
           return i < j
         }
-        for run in sorted {
-          // A freshly opened first record belongs to this very selection.
-          let startID = self.bus.current === prepared && prepared != nil ? prepared?.playID : origin
-          if let reason = self.blocked(run.score,origin:startID,expected:passageOrigin) {
-            self.rack.log("Rejected \(run.score.name) · " + reason)
-            continue
-          }
-          self.rack.arm(run,order:order,current:self.bus.current,busy:busy,live:live)
+        if !sorted.isEmpty {
+          do {
+            // A freshly opened first record belongs to this very selection.
+            let startID = self.bus.current === prepared && prepared != nil ? prepared?.playID : origin
+            for run in sorted {
+              if let reason = self.blocked(run.score,origin:startID,expected:passageOrigin) {
+                throw PlayerIssue(run.score.name + " · " + reason)
+              }
+            }
+            try self.rack.armBatch(sorted,order:order,current:self.bus.current,busy:busy,live:live)
+          } catch { self.rack.log("Rejected · " + error.localizedDescription) }
         }
         if self.reserved { self.clearMixPoints() }
       }
@@ -601,19 +605,34 @@ final class Output {
     return next.info(for:order().first { $0.id == next.id })
   }
 
+  private func liveOrigin() -> PassageOrigin {
+    var origin = PassageOrigin(seek:lastSeek,generation:passageGeneration)
+    if let current = bus.current { origin.plays[current.song.id] = current.playID }
+    if let queued = bus.queued { origin.plays[queued.song.id] = queued.playID }
+    rack.playing?.includeFuturePlays(in:&origin)
+    for scheduled in rack.waiting.values { scheduled.includeFuturePlays(in:&origin) }
+    return origin
+  }
+
   func performance(_ action: PassageCommand, seek: UUID?, origin: UUID?,
-                   expected: PassageOrigin? = nil) async -> String {
+                   expected: PassageOrigin? = nil, access: PassageAccess? = nil) async -> String {
     await withCheckedContinuation { continuation in
-      submit(action,seek:seek,origin:origin,expected:expected) { continuation.resume(returning:$0) }
+      submit(action,seek:seek,origin:origin,expected:expected,access:access) { continuation.resume(returning:$0) }
     }
   }
-  private func submit(_ action: PassageCommand, seek: UUID?, origin: UUID?, expected: PassageOrigin?, reply: @escaping (String)->Void) {
+  private func submit(_ action: PassageCommand, seek: UUID?, origin: UUID?, expected: PassageOrigin?, access: PassageAccess?, reply: @escaping (String)->Void) {
       worker.async {
         let result: String
         let head = self.buffers.first?.head ?? self.bus.snapshot
+        func refresh() {
+          if !self.skip, self.immediateTarget == nil { access?.observe(self.liveOrigin()) }
+        }
+        let expected = access?.snapshot ?? expected
         switch action {
         case .nextStart:
-          reply(self.nextStart().flatMap { try? Director.json($0) } ?? "")
+          var next = self.nextStart() ?? [:]
+          next["coverage"] = self.rack.coverage(self.bus.passageStart).info
+          reply((try? Director.json(next)) ?? "")
           return
         case .validate(let scores):
           do {
@@ -626,10 +645,12 @@ final class Output {
           } catch { reply("Rejected · " + error.localizedDescription) }
           return
         case .status:
+          refresh()
           var value: Object = ["is_playing":self.wantPlay,"recent":Array(self.rack.recent.suffix(8)),
             "scheduled":self.rack.waiting.values.map { $0.score.metadata },
             "order":self.order().map(\.id),"presented_seconds":head.position]
           value["next_start"] = self.nextStart()
+          value["coverage"] = self.rack.coverage(self.bus.passageStart).info
           value["presented_id"] = head.song?.id
           if head.song != nil { value["lead_deck"] = head.decks?.lead ?? head.leadChannel }
           value["producer_id"] = self.bus.current?.song.id
@@ -668,6 +689,15 @@ final class Output {
             if !samples.isEmpty { value["presented_samples"] = samples }
           }
           result = (try? Director.json(value)) ?? "No playback position."
+        case .queuedScore(let snapshot):
+          guard self.lastSeek == seek, expected == nil || expected?.generation == self.passageGeneration,
+                let run = self.rack.waiting.values.first(where:{ $0.score.name == snapshot.name }) else {
+            reply("No matching pending passage. Refresh deck_status.")
+            return
+          }
+          snapshot.supply(run.score)
+          reply("")
+          return
         case .snapshot, .revise, .release:
           do {
             guard self.lastSeek == seek, expected == nil || expected?.generation == self.passageGeneration,
@@ -693,7 +723,7 @@ final class Output {
           } catch { result = "Rejected · " + error.localizedDescription }
         case .delay(let edit):
           do {
-            guard self.lastSeek == seek, let run = self.rack.playing else {
+            guard self.lastSeek == seek, expected == nil || expected?.generation == self.passageGeneration, let run = self.rack.playing else {
               throw PlayerIssue("No matching passage after the latest playback change.")
             }
             let beat = try run.shape(edit)
@@ -701,6 +731,35 @@ final class Output {
             result = String(format:"Delay move on %@ · %@ at render beat %.3f",edit.passage,target,beat)
             self.rack.log(result)
           } catch { result = "Rejected · " + error.localizedDescription }
+        case .armBatch(let runs,let additions):
+          do {
+            guard self.lastSeek == seek else { throw PlayerIssue("A seek changed playback.") }
+            for run in runs {
+              if let reason = self.blocked(run.score,origin:origin,expected:expected) { throw PlayerIssue(reason) }
+            }
+            let order = self.order()
+            if !additions.isEmpty {
+              guard self.wantPlay, let last = order.last, !self.skip, self.immediateTarget == nil,
+                    order.count+additions.count <= DJTurn.maxTracks+1,
+                    Set((order+additions).map(\.id)).count == order.count+additions.count,
+                    let linked = try? PassageStudio.linkedOrder(runs.map(\.score)),
+                    linked.suffix(additions.count+1).elementsEqual([last.id]+additions.map(\.id)) else {
+                throw PlayerIssue("Append only new leads after the current queue tail. Refresh deck_status.")
+              }
+            }
+            try self.rack.armBatch(runs,order:order+additions,current:self.bus.current,
+                                   busy:self.bus.plan != nil || self.rack.playing != nil,live:self.bus.passageStart)
+            if !additions.isEmpty {
+              self.pending += additions
+              self.prepareNext()
+            }
+            if self.reserved { self.clearMixPoints() }
+            refresh()
+            result = "Scheduled " + runs.map { $0.score.name }.joined(separator:", ")
+          } catch {
+            result = "Rejected entire batch · " + error.localizedDescription
+            self.rack.log(result)
+          }
         case .arm(let run):
           if let reason = self.lastSeek != seek ? "A seek changed playback. Check deck_status." :
               self.blocked(run.score,origin:origin,expected:expected) {
@@ -710,8 +769,13 @@ final class Output {
             result = self.rack.arm(run,order:self.order(),current:self.bus.current,
                                    busy:self.bus.plan != nil || self.rack.playing != nil,live:self.bus.passageStart)
             if self.reserved { self.clearMixPoints() }
+            if result.hasPrefix("Scheduled") { refresh() }
           }
         case .cancel(let name):
+          guard self.lastSeek == seek, expected == nil || expected?.generation == self.passageGeneration else {
+            reply("Rejected · playback changed.")
+            return
+          }
           if let key = self.rack.waiting.first(where:{ $0.value.score.name == name })?.key {
             self.rack.cancel(key,reason:"DJ revision")
             result = "Cancelled " + name
@@ -881,16 +945,11 @@ final class Output {
                         entry: inc.song.mixIntent.enterAfter ?? 0,
                         late: (out.song.mixIntent.exitBefore ?? .infinity) <= out.position)
     }
-    var origin = PassageOrigin(seek:lastSeek,generation:passageGeneration)
-    if let current = bus.current { origin.plays[current.song.id] = current.playID }
-    if let queued = bus.queued { origin.plays[queued.song.id] = queued.playID }
-    rack.playing?.includeFuturePlays(in:&origin)
-    for scheduled in rack.waiting.values { scheduled.includeFuturePlays(in:&origin) }
     let state = OutputState(
       head: head, upcoming: upcoming,
       playing: wantPlay, preparing: loading != nil, immediateTarget: immediateTarget,
       message: problem, failedTrack: failedTrack,
-      lastSeek: lastSeek, passageOrigin:origin, routeStatus: routeStatus, playbackRoute: target, mixPoints: status)
+      lastSeek: lastSeek, passageOrigin:liveOrigin(), coverage:rack.coverage(bus.passageStart), routeStatus: routeStatus, playbackRoute: target, mixPoints: status)
     problem = nil
     failedTrack = nil
     DispatchQueue.main.async { self.onChange?(state) }

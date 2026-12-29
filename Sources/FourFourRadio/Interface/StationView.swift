@@ -320,26 +320,21 @@ private struct ChatMessage: View {
 private struct DJActivity: View {
   @ObservedObject var log: DirectorLog
   let show: () -> Void
-  private var title: String {
-    switch log.entries.last?.title {
-    case "search_library", "list_tracks", "browse_library": "Searching your music"
-    case "explore_connections", "connect_tracks": "Exploring pairings"
-    case "inspect_tracks", "library_coverage": "Checking the library"
-    case "preview_transition": "Checking the transition"
-    case "recall_notes", "review_saved_work": "Reading notes"
-    case "save_note", "save_handoff": "Saving notes"
-    case "Audio attachment", "listen": "Listening to a clip"
-    case "Web search": "Searching the web"
-    case "choose_tracks": "Preparing music"
-    default: "Thinking"
-    }
-  }
-
   var body: some View {
     Button(action: show) {
       HStack(spacing: 8) {
         ProgressView().controlSize(.small)
-        Text(title)
+        VStack(alignment:.leading,spacing:3) {
+          Text(log.latestAction ?? (log.replies == 0 ? "Waiting for the DJ" : "Planning the set"))
+            .fontWeight(.medium).lineLimit(1)
+          TimelineView(.periodic(from:.now,by:1)) { clock in
+            let elapsed = max(0,Int(clock.date.timeIntervalSince(log.lastResponse)))
+            let time = String(format:"%d:%02d",elapsed/60,elapsed%60)
+            let count = log.replies == 1 ? "1 model response" : "\(log.replies) model responses"
+            Text(log.replies == 0 ? "\(time) elapsed" : "\(count) · \(time) since last response")
+              .font(.caption).monospacedDigit()
+          }
+        }
         Image(systemName: "chevron.right").font(.caption2)
       }.foregroundStyle(.secondary)
     }.buttonStyle(.plain).help("Show DJ activity")
@@ -406,7 +401,7 @@ private struct ChatComposer: View {
           if working && empty {
             action("stop.fill", label: "Stop DJ work and automatic refills") { stop() }
           } else {
-            action("arrow.up", label: working ? "Send and interrupt DJ work" : "Send", disabled: empty, perform: submit)
+            action("arrow.up", label: working ? "Send feedback (use /now to interrupt)" : "Send", disabled: empty, perform: submit)
           }
         }
       }.buttonStyle(.plain).padding(10)

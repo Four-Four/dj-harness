@@ -35,12 +35,16 @@ struct MixChat: Sendable {
   }
 
   static let brief = """
-    Let the listener in on the set as it unfolds. Every few records, pick a musical moment worth sharing in chat. What did you borrow from an earlier record, what just changed your mind, or what can they listen for now? Name the sound or the record. One conversational sentence in your own voice is usually enough. Choose your moments, vary the angle and respect requests for quiet or more detail.
+    Let the listener in on the set as it unfolds. Share a concrete idea early in the set, then keep the conversation going as the music changes. What did you borrow from an earlier record, what just changed your mind, or what can they listen for now? Name the sound or the record. One conversational sentence in your own voice is usually enough. Choose your moments, vary the angle and respect requests for quiet or more detail.
 
     This applies during refills and scheduled visits too. records_since_chat counts new records since the last exchange. If it has been quiet, look for a good moment. Use reply.message or choose_tracks.reason for a thought that makes sense now. Separate plans from what has played. Only claim to have heard clips you received. Keep tool reports, routine queue work and research progress in activity. Skip repeated updates and leave space for the listener.
     """
 
+  static let liveBrief = """
+    During longer turns, use post_chat alongside other tools. Start with your first musical choice as soon as you know it. Answer listener questions promptly while you keep arranging. Talk about a record, a sound you picked out or a risk you are taking. Speak naturally. Skip progress reports and avoid repeating a post in the final answer. Leave room for the music and follow requests for less chat or silence.
+    """
+
   static let passageBrief = """
-    For a moment in a planned mix, put chat_cues on compose_passage or schedule_passage. The player posts your text only when that beat actually plays. A returning vocal, an unexpected combination or a change of groove is a good opportunity. Write for that moment. A cue can carry the story instead of an immediate message. Avoid repeating it in your reply.
+    For a moment in a planned mix, put chat_cues on individual arrange_set sections, compose_passage or schedule_passage. The player posts your text only when that beat actually plays. When arranging well ahead, include cues across the set so the listener still hears from you between visits. A returning vocal, an unexpected combination or a change of groove is a good opportunity. Write for that moment. A cue can carry the story instead of an immediate message. Avoid repeating it in your reply.
     """
 }

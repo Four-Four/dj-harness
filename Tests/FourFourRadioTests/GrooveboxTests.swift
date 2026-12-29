@@ -32,7 +32,8 @@ struct GrooveboxTests {
     let longer = try await instrument(studio,["based_on":sound.cut.key,"patch":["decay_ms":300]])
     #expect(longer.frames.count > sound.frames.count && sound.cut.key != longer.cut.key)
     #expect(longer.cut.patch?.wave == sound.cut.patch?.wave && longer.cut.patch?.hz == 330)
-    let data = Data((0..<160).flatMap { _ in [UInt8(0),64,0,192] })
+    // A short bipolar impulse with a silent tail, not a sustained 4 kHz tone.
+    let data = Data([0,64,0,192]) + Data(repeating:0,count:636)
     let pcm: Object = ["pcm16":data.base64EncodedString(),"sample_rate":8000]
     let sample = try await instrument(studio,["name":"Raw","patch":pcm])
     #expect(sample.frames.count == 1920 && sample.frames[0].x > 0.48 && sample.frames[6].x < -0.48)
@@ -60,7 +61,7 @@ struct GrooveboxTests {
     let third = try await instrument(studio,["based_on":first.cut.key,"bpm":150])
     #expect(third.rhythm?.attacks == [0,6400,19200,25600])
     #expect(first.frames.prefix(6000).elementsEqual(third.frames.prefix(6000)))
-    let lane: Object = ["name":"voice","sound":"tone","root":"C4","repeat_beats":1,
+    let lane: Object = ["name":"voice","sound":"snare","root":"C4","repeat_beats":1,
       "hits":[["beat":0.5,"note":"F4","gate":0.125,"from_cycle":1,"until_cycle":3,"reverse":true] as Object]]
     let pitched = try await instrument(studio,["name":"Answer","lanes":[lane]])
     #expect(pitched.rhythm?.attacks == [36000,60000])

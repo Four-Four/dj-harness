@@ -162,6 +162,7 @@ struct DrumLoop: Codable, Equatable, Sendable {
                                        saved:source,allowSilence:false,sourceBeats:source.sourceBeats)
         } else { throw PlayerIssue("Missing lane source.") }
       } else { throw PlayerIssue("Unknown sound \(lane.sound). Check sample_bank or list the drum voices.") }
+      try audio.cut.patch?.checkSteps(pattern)
       if sounds[lane.sound] == nil {
         sourceFrames += audio.frames.count
         guard sourceFrames <= 96*Int(MixDeck.hz) else {
@@ -232,6 +233,7 @@ extension RadioSample {
 
   static func patch(_ patch: DrumPatch, name: String, key: String) throws -> Self {
     let audio = try patch.render()
+    try patch.checkTimbre(audio)
     let seconds = Double(audio.count)/MixDeck.hz
     let cut = Cut(key:key,name:name,id:key,stem:nil,start_seconds:0,seconds:seconds,modified:nil,size:nil,
                   title:patch.voice?.rawValue ?? (patch.pcm16 == nil ? "Wavetable" : "PCM"),artist:"Sampler",patch:patch)

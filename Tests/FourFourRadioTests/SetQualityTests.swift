@@ -197,7 +197,9 @@ struct SetQualityTests {
       return (data,HTTPURLResponse(url:request.url!,statusCode:200,httpVersion:nil,headerFields:nil)!)
     }
     var starts = [String]()
-    let turn = DJTurn(messages:[],playing:false,startOpening:{ song in
+    let turn = DJTurn(messages:[],playing:false,startOpening:{ songs,players in
+      let song = try #require(songs.first)
+      #expect(songs.count == 1 && players.isEmpty)
       starts.append(song.id)
       return Playhead(song:song)
     })

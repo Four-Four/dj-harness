@@ -86,43 +86,60 @@ struct DJWork: Identifiable, Codable {
       }
       return
     }
-    let label: String
-    switch message.title {
-    case "start_opening": label = "Opening record"
-    case "list_tracks", "search_library", "browse_library": label = "Library search"
-    case "request_stems": label = "Stem preparation"
-    case "compare_stems": label = "Comparing stems"
-    case "shape_delay": label = "Live dub delay"
-    case "groovebox": label = "Drum machine"
-    case "sample_bank": label = "Sampler"
-    case "layer_sources": label = "Layer sources"
-    case "compose_passage": label = "Deck arrangement"
-    case "rehearse_passage": label = "Rehearsal"
-    case "check_plan": label = "Checking the set plan"
-    case "check_handoff": label = "Handoff check"
-    case "schedule_passage": label = "Scheduling request"
-    case "listen": label = "Requested audio"
-    case "preview_transition": label = "Transition check"
-    case "audition_transition": label = "Requested mix audition"
-    case "repertoire": label = "Repertoire"
-    case "review_performance": label = "Checking presented audio"
-    case "revise_passage": label = "Revising live mix"
-    case "find_passages": label = "Passage search"
-    case "inspect_region": label = "Musical map"
-    case "compare_transitions": label = "Comparing transitions"
-    case "inspect_tracks": label = "Track details"
-    case "Web search": label = "Web search"
-    case "explore_connections": label = "Related tracks"
-    case "recall_notes", "review_saved_work": label = "Notebook"
-    case "library_coverage": label = "Library coverage"
-    case "read_set": label = "Set timeline"
-    case "handwritten_set_notes": label = "Handwritten notes"
-    default: return
-    }
+    guard let label = Self.label(for:message.title) else { return }
     let detail = message.preview == "{}" ? "" : String(message.preview.prefix(180))
     let step = detail.isEmpty ? label : label + " · " + detail.replacingOccurrences(of: "\n", with: " / ")
     if steps.count == 24 { steps.removeFirst() }
     steps.append(step)
+  }
+
+  // Unverified calls can identify work in progress, but only confirmed
+  // receipts may put their results into the persistent activity log.
+  static func liveLabel(for title: String) -> String? {
+    switch title {
+    case "post_chat": "DJ message"
+    case "deck_status": "Deck and timing check"
+    case "save_note","save_handoff": "Saving notes"
+    case "choose_tracks": "Preparing the queue"
+    case "connect_tracks": "Linking recordings"
+    default: label(for:title)
+    }
+  }
+
+  private static func label(for title: String) -> String? {
+    switch title {
+    case "start_opening": "Opening record"
+    case "list_tracks", "search_library", "browse_library": "Library search"
+    case "request_stems": "Stem preparation"
+    case "compare_stems": "Comparing stems"
+    case "shape_delay": "Live dub delay"
+    case "groovebox": "Drum machine"
+    case "sample_bank": "Sampler"
+    case "layer_sources": "Layer sources"
+    case "arrange_set": "Arranging sections"
+    case "compose_passage": "Deck arrangement"
+    case "rehearse_passage": "Rehearsal"
+    case "check_plan": "Checking the set plan"
+    case "check_handoff": "Handoff check"
+    case "schedule_passage": "Scheduling request"
+    case "listen": "Requested audio"
+    case "preview_transition": "Transition check"
+    case "audition_transition": "Requested mix audition"
+    case "repertoire": "Repertoire"
+    case "review_performance": "Checking presented audio"
+    case "revise_passage": "Revising live mix"
+    case "find_passages": "Passage search"
+    case "inspect_region": "Musical map"
+    case "compare_transitions": "Comparing transitions"
+    case "inspect_tracks": "Track details"
+    case "Web search": "Web search"
+    case "explore_connections": "Related tracks"
+    case "recall_notes", "review_saved_work": "Notebook"
+    case "library_coverage": "Library coverage"
+    case "read_set": "Set timeline"
+    case "handwritten_set_notes": "Handwritten notes"
+    default: nil
+    }
   }
 }
 

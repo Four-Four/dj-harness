@@ -47,7 +47,7 @@ struct OpeningPlan: Sendable {
     case "find_passages","inspect_region": activity = "Checking phrases and cue points"
     case "listen": activity = "Requesting an audio preview"
     case "check_handoff","preview_transition": activity = "Checking the transition"
-    case "compose_passage","revise_passage": activity = "Arranging the decks"
+    case "arrange_set","compose_passage","revise_passage": activity = "Arranging the decks"
     case "compare_transitions": activity = "Comparing transitions"
     case "rehearse_passage","audition_transition": activity = "Rehearsing the mix"
     case "request_stems","compare_stems","layer_sources": activity = "Checking stems and layers"

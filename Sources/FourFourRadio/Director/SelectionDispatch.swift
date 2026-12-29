@@ -17,6 +17,7 @@ extension SelectionSession {
   func dispatch(_ blocks: [Object], policy: Round, notes: String) async throws -> ToolReply {
     let round = policy.number, finish = policy.finish, allowed = policy.allowed
     let reply = ToolReply()
+    var posted = false
     if director.web {
       for url in Director.webSources(in: blocks) where !sources.contains(url) { sources.append(url) }
     }
@@ -88,6 +89,11 @@ extension SelectionSession {
       switch recognized ? toolName : "" {
       case "read_result" where compact:
         answer = delivery.read(args)
+      case "post_chat" where dj?.spoken == false:
+        if !posted, let inbox = dj?.inbox, let message = args["message"] as? String {
+          answer = await inbox.post(message)
+          posted = true
+        } else { answer = "Use one message per response." }
       case "start_opening":
         answer = try await startOpening(args,hasSelection:reply.selection != nil)
       case "read_set" where listenerTurn:

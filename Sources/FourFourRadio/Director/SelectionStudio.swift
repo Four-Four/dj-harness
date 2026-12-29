@@ -81,6 +81,29 @@ extension SelectionSession {
         try Task.checkCancellation()
         answer = (error as? PlayerIssue)?.localizedDescription ?? "Cannot use that saved performance."
       }
+    case "arrange_set":
+      guard let dj, mixPoints, dj.deckControl != nil else { break }
+      let ids = args["append_ids"] as? [String] ?? []
+      guard ids.count <= DJTurn.maxTracks, Set(ids).count == ids.count,
+            ids.allSatisfy({ seen.contains($0) && !blocked.contains($0) && !onDeck.contains($0) }),
+            ids.allSatisfy({ catalog.byID[$0] != nil }) else {
+        return "Append only distinct, eligible library IDs outside this queue."
+      }
+      let additions = ids.compactMap { catalog.byID[$0] }
+      do {
+        answer = try await studio.arrange(args,dj:dj,library:catalog,active:activeByID,additions:additions) {
+          seen.contains($0) || onDeck.contains($0) || loopIDs.contains($0) || research?.knows($0) == true
+        }
+        if !ids.isEmpty, let report = try JSONSerialization.jsonObject(with:Data(answer.utf8)) as? Object,
+           report["appended"] as? [String] == ids {
+          queued += additions
+          onDeck += ids
+          for song in additions { activeByID[song.id] = song }
+        }
+      } catch {
+        try Task.checkCancellation()
+        answer = (error as? PlayerIssue)?.localizedDescription ?? "Could not prepare all sections."
+      }
     case "compare_stems", "revise_passage", "shape_delay", "groovebox", "sample_bank", "layer_sources", "compose_passage", "rehearse_passage", "check_handoff", "deck_status", "schedule_passage":
       guard let dj, mixPoints else { break }
       do {

@@ -20,7 +20,38 @@ actor RadioStems {
   }
   private var pending: [Job] = []
   private var running: Job?
-  private var failed = Set<String>()
+  private var playback = [URL]()
+  private var requested = [URL]()
+  private func remember(_ url: URL) {
+    requested.removeAll { $0 == url }
+    requested.append(url)
+    if requested.count > StemAllowance.capacity { requested.removeFirst() }
+  }
+  func protectPlayback(_ urls: [URL]) { playback = urls }
+
+  // Admit a complete tool request on one actor turn so the worker sees the
+  // whole batch before it calculates disk requirements for the first job.
+  func requestBatch(_ songs: [Song], checkOnly: Bool, set: StemSet?, original: Bool) throws -> [String:String] {
+    var results = [String:String]()
+    for song in songs {
+      try Task.checkCancellation()
+      results[song.id] = request(song,checkOnly:checkOnly,set:set,original:original)
+    }
+    return results
+  }
+  private var failed = [String:String]()
+  private var shortage: (at:Date,available:Int64,limit:Int64)?
+  // Keep paths, user metadata and Python errors out of model-visible messages.
+  static func failure(_ error: Error) -> String {
+    if let capacity = error as? StemBudget.Capacity { return capacity.localizedDescription }
+    if let worker = error as? StemWorker.Failure { return worker.localizedDescription }
+    if let error = error as? PlayerIssue, let message = error.errorDescription,
+       ["Local separation timed out.","Missing local separation resource.",
+        "The requested separation window runs past the end of the track.",
+        "Unsupported recording length or rate.","Separation changed source timing.",
+        "Invalid separation output.","Recording changed during separation."].contains(message) { return message }
+    return "Could not read the source or prepare all outputs. Check local separation setup."
+  }
   private var task: Task<Void,Never>?
   private var generation = UUID()
 
@@ -66,14 +97,18 @@ actor RadioStems {
     for song in songs {
       if (try? StemSet.open(preferred.key,song.url)) != nil { continue }
       guard let method = Self.method(lookup(song.url)), ["HPSS","Demucs"].contains(method),
-            !failed.contains(Job(song:song,set:preferred).id) else { continue }
+            failed[Job(song:song,set:preferred).id] == nil else { continue }
       _ = request(song,checkOnly:false,set:preferred)
     }
   }
 
   var status: Object {
-    ["remaining_seconds":Int(allowance.remaining()),"outstanding":pending.count+(running == nil ? 0 : 1),
-     "capacity":StemAllowance.capacity]
+    var value: Object = ["remaining_seconds":Int(allowance.remaining()),"outstanding":pending.count+(running == nil ? 0 : 1),
+     "capacity":StemAllowance.capacity,"cache_limit_gb":StemBudget.selectedGB()]
+    if let shortage, shortage.limit == StemBudget.limit, Date().timeIntervalSince(shortage.at) < 60 {
+      value["cache_available_mb"] = shortage.available/1_000_000
+    }
+    return value
   }
 
   func request(_ song: Song, checkOnly: Bool, set: StemSet? = nil, original: Bool = false) -> String {
@@ -95,7 +130,13 @@ actor RadioStems {
     if running?.id == job.id { return "Separating locally" + tag }
     if let i = pending.firstIndex(where: { $0.id == job.id }) { return "Queued · position \(i+1)" + tag }
     if let set {
-      if (try? StemSet.open(set.key,song.url)) != nil { return "Ready · " + set.name + " · " + set.model.parts.joined(separator:", ") + tag }
+      if let hit = try? StemSet.open(set.key,song.url) {
+        if !checkOnly {
+          _ = try? hit.hold()
+          remember(song.url)
+        }
+        return "Ready · " + set.name + " · " + set.model.parts.joined(separator:", ") + tag
+      }
       if !set.model.ready { return "Unavailable on this Mac · " + set.model.rawValue }
       if let start = set.start, let span = set.seconds, song.duration > 0, start+span > song.duration+1 {
         return "Requested window exceeds this recording."
@@ -108,14 +149,15 @@ actor RadioStems {
       if !StemSeparationService.radioUsesDemucs { return status + " · HPSS approximate split. Avoid exposed solos." }
       if checkOnly { return status + " · HPSS split. Request again to upgrade to Demucs." }
     }
-    if checkOnly { return (failed.contains(job.id) ? "Failed · choose another source or retry" : "No stems prepared") + tag }
+    if checkOnly { return (failed[job.id].map { "Failed · " + $0 } ?? "No stems prepared") + tag }
     guard !Task.isCancelled else { return "Cancelled" }
     guard allowance.remaining() >= 1 else { return "Local separation allowance exhausted. Use cached stems or existing audio." }
     guard pending.count+(running == nil ? 0 : 1) < StemAllowance.capacity else {
       return "Local stem queue full. Check readiness later or use existing audio."
     }
-    failed.remove(job.id)
+    failed[job.id] = nil
     pending.append(job)
+    if set != nil { remember(song.url) }
     let ticket = generation
     if task == nil {
       task = Task.detached(priority:.utility) { [weak self] in await self?.drain(ticket) }
@@ -129,12 +171,16 @@ actor RadioStems {
       running = job
       let name = job.label + String(job.song.title.prefix(120))
       await report("Separating · " + name)
+      let batch = StemBudget.Batch(upcoming:pending.compactMap { job in
+        job.set.map { (job.song.url,$0) }
+      },protected:playback + requested + [job.song.url],saved:{ try Repertoire.stemPins() })
       var ok = false
+      var reason = "Incomplete separation outputs."
       do {
         try Task.checkCancellation()
         ok = try await allowance.run { [render] in
           if let set = job.set {
-            try await StemWorker.render(job.song.url,set)
+            try await StemWorker.render(job.song.url,set,batch:batch)
             return (try? StemSet.open(set.key,job.song.url)) != nil
           }
           let result = try await render(job.song.url)
@@ -146,16 +192,23 @@ actor RadioStems {
         pending.removeAll()
         await report("Local separation allowance reached. Pending requests cleared.")
         continue
-      } catch { ok = false }
+      } catch {
+        ok = false
+        reason = Self.failure(error)
+        if case let StemBudget.Capacity.cache(_,available,limit) = error {
+          shortage = (Date(),available,limit)
+        }
+      }
       guard generation == ticket, !Task.isCancelled else { return }
       if ok, job.set?.start == nil {
         let files = StemSet.best(job.song.url)?.files ?? lookup(job.song.url)
         await completed(job.song,files)
         guard generation == ticket, !Task.isCancelled else { return }
       }
-      if !ok { failed.insert(job.id) }
+      if !ok { failed[job.id] = reason }
+      else if job.set != nil { shortage = nil }
       running = nil
-      await report((ok ? "Stems ready · " : "Stem separation failed · ") + name)
+      await report((ok ? "Stems ready · " : "Stem separation failed · ") + name + (ok ? "" : " · " + reason))
     }
     if generation == ticket { task = nil }
   }
@@ -167,5 +220,7 @@ actor RadioStems {
     running = nil
     pending.removeAll()
     failed.removeAll()
+    playback.removeAll()
+    requested.removeAll()
   }
 }

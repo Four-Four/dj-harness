@@ -12,6 +12,8 @@ struct DJActivityPanel: View {
   @State private var plan = ""
   @State private var fullPlan = false
   @State private var playing = false
+  @State private var preparedBars = 0
+  @State private var queued = 0
   @State private var count = 10
   private var palette: RadioPalette { RadioPalette(scheme: scheme) }
 
@@ -30,6 +32,11 @@ struct DJActivityPanel: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 16) {
           if work.usage.replies > 0 { DJUsageBreakdown(usage:work.usage) }
+          if playing && station.mixPoints {
+            Label("\(preparedBars) bars arranged · \(queued) tracks queued",systemImage:"music.note.list")
+              .monospacedDigit().foregroundStyle(.secondary)
+              .help("Remaining bars in linked deck arrangements. Free play between them is excluded.")
+          }
           if playing || !station.recentComparisons.isEmpty { MasterCheckView(station:station) }
           Button(action:showRecordings) {
             Label("Recordings",systemImage:"waveform").fontWeight(.semibold)
@@ -84,6 +91,8 @@ struct DJActivityPanel: View {
     .overlay(alignment: .leading) { Divider() }
     .onReceive(station.$setPlan.removeDuplicates()) { plan = $0 }
     .onReceive(station.$audio.map(\.playing).removeDuplicates()) { playing = $0 }
+    .onReceive(station.$audio.map { Int(ceil($0.coverage.bars)) }.removeDuplicates()) { preparedBars = $0 }
+    .onReceive(station.$audio.map { $0.upcoming.count }.removeDuplicates()) { queued = $0 }
   }
 
   private var research: some View {

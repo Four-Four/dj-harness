@@ -8,7 +8,7 @@ final class StemAllowance: @unchecked Sendable {
   static let key = "stemWorkerMinutesPerHour"
   static let choices = [0, 5, 15, 30, 60]
   static let defaultMinutes = 15
-  static let capacity = 8
+  static let capacity = 12
   private static let history = "stemWorkerUsage.v1"
   private let lock = NSLock()
   private let defaults: UserDefaults?

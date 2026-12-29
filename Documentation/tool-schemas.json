@@ -1559,6 +1559,12 @@
         "notebook" : {
           "type" : "string"
         },
+        "plan_ahead_bars" : {
+          "description" : "Ask for a planning visit when fewer than this many arranged bars remain. Optional, within authorized research and spending. 0 stops these visits. Omit to keep current setting.",
+          "maximum" : 256,
+          "minimum" : 0,
+          "type" : "integer"
+        },
         "queue_action" : {
           "description" : "Append after the existing queue or replace upcoming tracks in the order supplied. A playing blend finishes. A paused blend can be replaced immediately.",
           "enum" : [
@@ -2260,6 +2266,12 @@
         "notebook" : {
           "type" : "string"
         },
+        "plan_ahead_bars" : {
+          "description" : "Ask for a planning visit when fewer than this many arranged bars remain. Optional, within authorized research and spending. 0 stops these visits. Omit to keep current setting.",
+          "maximum" : 256,
+          "minimum" : 0,
+          "type" : "integer"
+        },
         "set_plan" : {
           "type" : "string"
         },
@@ -2441,6 +2453,25 @@
       },
       "required" : [
 
+      ],
+      "type" : "object"
+    },
+    "strict" : false,
+    "type" : "function"
+  },
+  {
+    "description" : "Post a short message to the listener now and keep working. Combine with other tool calls. For a future musical moment use chat_cues.",
+    "name" : "post_chat",
+    "parameters" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "message" : {
+          "maxLength" : 400,
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "message"
       ],
       "type" : "object"
     },
@@ -2711,7 +2742,7 @@
     "type" : "function"
   },
   {
-    "description" : "List instruments with {}. Give name and either patch or lanes. Use grid, timed hits, slice order or groove per lane. Defaults 4 beats, preview 120 bpm, lane gain 0.7. based_on alone reads a key. To make a new version send based_on with changed patch fields or replacement lanes by name, optional remove names. A lane with only name and sound substitutes the sound and keeps its settings. Returns a reusable sampler key. No playback.",
+    "description" : "List instruments with {}. No toy keyboard sounds, beeps or pitched drum melodies. Give name and either patch or lanes. Use grid, timed hits, slice order or groove per lane. Defaults 4 beats, preview 120 bpm, lane gain 0.7. based_on alone reads a key. To make a new version send based_on with changed patch fields or replacement lanes by name, optional remove names. A lane with only name and sound substitutes the sound and keeps its settings. Returns a reusable sampler key. No playback.",
     "name" : "groovebox",
     "parameters" : {
       "additionalProperties" : false,
@@ -2980,14 +3011,12 @@
                 "shaker",
                 "rim",
                 "tom",
-                "bell",
-                "tone",
                 "noise"
               ],
               "type" : "string"
             },
             "wave" : {
-              "description" : "One original periodic waveform cycle, evenly spaced. Defaults to tone.",
+              "description" : "One original waveform cycle for a textured percussion hit. Avoid simple periodic tones.",
               "items" : {
                 "maximum" : 1,
                 "minimum" : -1,
@@ -4142,6 +4171,524 @@
     "type" : "function"
   },
   {
+    "description" : "Prepare 1–4 linked scores together. Each section has compose_passage parts or a prepared passage ID. The previous final lead starts the next section. schedule:true arms all together on the current queue, replacing pending scores at the same anchors only if all fit. Default drafts only.",
+    "name" : "arrange_set",
+    "parameters" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "append_ids" : {
+          "description" : "With schedule:true, optionally extend a playing queue. Link from its last record into these new eligible leads, in order. Omit existing IDs.",
+          "items" : {
+            "type" : "string"
+          },
+          "maxItems" : 15,
+          "type" : "array"
+        },
+        "clip_reports" : {
+          "additionalProperties" : {
+            "maxLength" : 240,
+            "type" : "string"
+          },
+          "description" : "Only for audio in this request. Map each clip ID to a short listening observation.",
+          "type" : "object"
+        },
+        "schedule" : {
+          "type" : "boolean"
+        },
+        "sections" : {
+          "items" : {
+            "additionalProperties" : false,
+            "properties" : {
+              "bus" : {
+                "additionalProperties" : false,
+                "description" : "One shared echo and room for all parts with shared=true. Moves use absolute passage beats.",
+                "properties" : {
+                  "decay_seconds" : {
+                    "maximum" : 5,
+                    "minimum" : 0.40000000000000002,
+                    "type" : "number"
+                  },
+                  "echo_beats" : {
+                    "enum" : [
+                      0.25,
+                      0.5,
+                      0.75,
+                      1,
+                      1.5,
+                      2
+                    ],
+                    "type" : "number"
+                  },
+                  "feedback" : {
+                    "maximum" : 0.93999999999999995,
+                    "minimum" : 0,
+                    "type" : "number"
+                  },
+                  "moves" : {
+                    "items" : {
+                      "additionalProperties" : false,
+                      "properties" : {
+                        "beat" : {
+                          "type" : "number"
+                        },
+                        "feedback" : {
+                          "maximum" : 0.93999999999999995,
+                          "minimum" : 0,
+                          "type" : "number"
+                        },
+                        "feedback_filter" : {
+                          "maximum" : 1,
+                          "minimum" : -1,
+                          "type" : "number"
+                        }
+                      },
+                      "required" : [
+                        "beat"
+                      ],
+                      "type" : "object"
+                    },
+                    "maxItems" : 32,
+                    "type" : "array"
+                  }
+                },
+                "type" : "object"
+              },
+              "chat_cues" : {
+                "description" : "Short listener chat lines tied to musical moments in this passage. Beat 0 is the start. Leave space between lines. A revision needs its own cues. On schedule_passage this list replaces the draft's cues.",
+                "items" : {
+                  "additionalProperties" : false,
+                  "properties" : {
+                    "beat" : {
+                      "maximum" : 767,
+                      "minimum" : 0,
+                      "type" : "integer"
+                    },
+                    "text" : {
+                      "maxLength" : 320,
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [
+                    "beat",
+                    "text"
+                  ],
+                  "type" : "object"
+                },
+                "maxItems" : 8,
+                "type" : "array"
+              },
+              "join" : {
+                "description" : "For inline parts after the first section. Set the initial lead cue to the first safe beat or downbeat after the previous section.",
+                "enum" : [
+                  "beat",
+                  "bar"
+                ],
+                "type" : "string"
+              },
+              "parts" : {
+                "description" : "Use 1–24 parts for a new score. Parts use [start,end) in beats from 0. One part per record deck at a time. Channel 5 supports four concurrent sample parts. Up to 6 minutes, 120 seconds of loop material before repeats.",
+                "items" : {
+                  "additionalProperties" : false,
+                  "description" : "Include id and cue_seconds for a recording, or sampler for a saved cut.",
+                  "properties" : {
+                    "advance_ms" : {
+                      "description" : "Positive plays earlier. Omit for first lead.",
+                      "maximum" : 50,
+                      "minimum" : -50,
+                      "type" : "number"
+                    },
+                    "answer" : {
+                      "additionalProperties" : false,
+                      "description" : "Let a non-lead layer through in gaps in a covering deck's isolated stem, or its cached vocals for a full record. Defaults 1 beat minimum, 0.125 beat fades, −38 dBFS, floor 0.",
+                      "properties" : {
+                        "fade_beats" : {
+                          "maximum" : 2,
+                          "minimum" : 0.015625,
+                          "type" : "number"
+                        },
+                        "floor" : {
+                          "maximum" : 1,
+                          "minimum" : 0,
+                          "type" : "number"
+                        },
+                        "min_beats" : {
+                          "maximum" : 32,
+                          "minimum" : 0.25,
+                          "type" : "number"
+                        },
+                        "source" : {
+                          "maximum" : 4,
+                          "minimum" : 1,
+                          "type" : "integer"
+                        },
+                        "stem_set" : {
+                          "type" : "string"
+                        },
+                        "threshold_db" : {
+                          "maximum" : -12,
+                          "minimum" : -60,
+                          "type" : "number"
+                        }
+                      },
+                      "required" : [
+                        "source"
+                      ],
+                      "type" : "object"
+                    },
+                    "cue_seconds" : {
+                      "description" : "In the original recording, snapped to nearest beat when synced.",
+                      "minimum" : 0,
+                      "type" : "number"
+                    },
+                    "decay_seconds" : {
+                      "maximum" : 5,
+                      "minimum" : 0.40000000000000002,
+                      "type" : "number"
+                    },
+                    "deck" : {
+                      "description" : "1–4 records, stems or loops. 5 sampler only.",
+                      "maximum" : 5,
+                      "minimum" : 1,
+                      "type" : "integer"
+                    },
+                    "duck" : {
+                      "additionalProperties" : false,
+                      "description" : "Trigger from a different channel 1–5.",
+                      "properties" : {
+                        "attack_ms" : {
+                          "maximum" : 100,
+                          "minimum" : 1,
+                          "type" : "number"
+                        },
+                        "band" : {
+                          "enum" : [
+                            "kick",
+                            "full"
+                          ],
+                          "type" : "string"
+                        },
+                        "depth_db" : {
+                          "maximum" : 18,
+                          "minimum" : 0,
+                          "type" : "number"
+                        },
+                        "hold_ms" : {
+                          "maximum" : 1000,
+                          "minimum" : 0,
+                          "type" : "number"
+                        },
+                        "release_ms" : {
+                          "maximum" : 2000,
+                          "minimum" : 20,
+                          "type" : "number"
+                        },
+                        "source" : {
+                          "maximum" : 5,
+                          "minimum" : 1,
+                          "type" : "integer"
+                        },
+                        "threshold_db" : {
+                          "maximum" : -6,
+                          "minimum" : -60,
+                          "type" : "number"
+                        }
+                      },
+                      "required" : [
+                        "source"
+                      ],
+                      "type" : "object"
+                    },
+                    "echo_beats" : {
+                      "enum" : [
+                        0.25,
+                        0.5,
+                        0.75,
+                        1,
+                        1.5,
+                        2
+                      ],
+                      "type" : "number"
+                    },
+                    "end" : {
+                      "maximum" : 768,
+                      "minimum" : 0,
+                      "type" : "integer"
+                    },
+                    "feedback" : {
+                      "maximum" : 0.93999999999999995,
+                      "minimum" : 0,
+                      "type" : "number"
+                    },
+                    "id" : {
+                      "type" : "string"
+                    },
+                    "lead_beat" : {
+                      "description" : "Optional queue lead change. Synced full records only, once per ID. First lead starts at 0. Keep each through the next lead and last through the end.",
+                      "minimum" : 0,
+                      "type" : "integer"
+                    },
+                    "loop_beats" : {
+                      "maximum" : 64,
+                      "minimum" : 1,
+                      "type" : "integer"
+                    },
+                    "moves" : {
+                      "description" : "Smooth fader, EQ, filter, echo and reverb moves in increasing passage beats. Unspecified controls hold. Defaults gain 1 for leads or 0.35 otherwise, EQ 1, filter 0. Negative low-pass, positive high-pass. Set a move at start for initial values. Return final lead to full and dry.",
+                      "items" : {
+                        "additionalProperties" : false,
+                        "properties" : {
+                          "beat" : {
+                            "minimum" : 0,
+                            "type" : "number"
+                          },
+                          "echo" : {
+                            "maximum" : 1,
+                            "minimum" : 0,
+                            "type" : "number"
+                          },
+                          "feedback" : {
+                            "maximum" : 0.93999999999999995,
+                            "minimum" : 0,
+                            "type" : "number"
+                          },
+                          "feedback_filter" : {
+                            "maximum" : 1,
+                            "minimum" : -1,
+                            "type" : "number"
+                          },
+                          "filter" : {
+                            "maximum" : 1,
+                            "minimum" : -1,
+                            "type" : "number"
+                          },
+                          "gain" : {
+                            "maximum" : 1,
+                            "minimum" : 0,
+                            "type" : "number"
+                          },
+                          "high" : {
+                            "maximum" : 1,
+                            "minimum" : 0,
+                            "type" : "number"
+                          },
+                          "low" : {
+                            "maximum" : 1,
+                            "minimum" : 0,
+                            "type" : "number"
+                          },
+                          "mid" : {
+                            "maximum" : 1,
+                            "minimum" : 0,
+                            "type" : "number"
+                          },
+                          "reverb" : {
+                            "maximum" : 1,
+                            "minimum" : 0,
+                            "type" : "number"
+                          }
+                        },
+                        "required" : [
+                          "beat"
+                        ],
+                        "type" : "object"
+                      },
+                      "maxItems" : 32,
+                      "type" : "array"
+                    },
+                    "sampler" : {
+                      "additionalProperties" : false,
+                      "description" : "Use in place of id and cue_seconds for a layer. No lead, loop, sync, stem or advance fields.",
+                      "properties" : {
+                        "hits" : {
+                          "description" : "Increasing beats in the pattern.",
+                          "items" : {
+                            "additionalProperties" : false,
+                            "properties" : {
+                              "beat" : {
+                                "minimum" : 0,
+                                "type" : "number"
+                              },
+                              "duration_beats" : {
+                                "maximum" : 64,
+                                "minimum" : 0.015625,
+                                "type" : "number"
+                              },
+                              "from_cycle" : {
+                                "minimum" : 0,
+                                "type" : "integer"
+                              },
+                              "gate" : {
+                                "description" : "Length in beats",
+                                "maximum" : 64,
+                                "minimum" : 0.015625,
+                                "type" : "number"
+                              },
+                              "keep_duration" : {
+                                "type" : "boolean"
+                              },
+                              "note" : {
+                                "description" : "Note with octave relative to root, in place of pitch.",
+                                "type" : "string"
+                              },
+                              "pitch" : {
+                                "description" : "Semitones",
+                                "maximum" : 12,
+                                "minimum" : -12,
+                                "type" : "integer"
+                              },
+                              "preserve_formants" : {
+                                "type" : "boolean"
+                              },
+                              "reverse" : {
+                                "type" : "boolean"
+                              },
+                              "until_cycle" : {
+                                "minimum" : 1,
+                                "type" : "integer"
+                              },
+                              "velocity" : {
+                                "maximum" : 1,
+                                "minimum" : 0,
+                                "type" : "number"
+                              }
+                            },
+                            "required" : [
+                              "beat"
+                            ],
+                            "type" : "object"
+                          },
+                          "maxItems" : 64,
+                          "minItems" : 1,
+                          "type" : "array"
+                        },
+                        "key" : {
+                          "type" : "string"
+                        },
+                        "repeat_beats" : {
+                          "maximum" : 64,
+                          "minimum" : 0.25,
+                          "type" : "number"
+                        },
+                        "root" : {
+                          "description" : "Pitch of the cut, e.g. F#3.",
+                          "type" : "string"
+                        },
+                        "swing" : {
+                          "description" : "Delay offbeat sixteenths up to triplet swing.",
+                          "maximum" : 1,
+                          "minimum" : 0,
+                          "type" : "number"
+                        }
+                      },
+                      "required" : [
+                        "key"
+                      ],
+                      "type" : "object"
+                    },
+                    "shared" : {
+                      "type" : "boolean"
+                    },
+                    "start" : {
+                      "maximum" : 768,
+                      "minimum" : 0,
+                      "type" : "integer"
+                    },
+                    "stem" : {
+                      "enum" : [
+                        "bass",
+                        "drums",
+                        "guitar",
+                        "instrumental",
+                        "instruments",
+                        "other",
+                        "piano",
+                        "target",
+                        "vocals"
+                      ],
+                      "type" : "string"
+                    },
+                    "stem_moves" : {
+                      "description" : "On a record deck including a lead. Requires four aligned stems. Per stem, increasing passage beats. Smooth ramps from gain 1, echo/reverb 0. For initial levels set a move at the part start. Edits replace the whole array, [] clears.",
+                      "items" : {
+                        "additionalProperties" : false,
+                        "properties" : {
+                          "beat" : {
+                            "type" : "number"
+                          },
+                          "echo" : {
+                            "maximum" : 1,
+                            "minimum" : 0,
+                            "type" : "number"
+                          },
+                          "gain" : {
+                            "maximum" : 1,
+                            "minimum" : 0,
+                            "type" : "number"
+                          },
+                          "reverb" : {
+                            "maximum" : 1,
+                            "minimum" : 0,
+                            "type" : "number"
+                          },
+                          "stem" : {
+                            "enum" : [
+                              "drums",
+                              "bass",
+                              "vocals",
+                              "instruments"
+                            ],
+                            "type" : "string"
+                          }
+                        },
+                        "required" : [
+                          "stem",
+                          "beat"
+                        ],
+                        "type" : "object"
+                      },
+                      "maxItems" : 64,
+                      "type" : "array"
+                    },
+                    "stem_set" : {
+                      "type" : "string"
+                    },
+                    "sync" : {
+                      "description" : "Default true. Pitch locked within ±6%. False plays a texture at native speed and exact cue.",
+                      "type" : "boolean"
+                    }
+                  },
+                  "required" : [
+                    "deck",
+                    "start",
+                    "end"
+                  ],
+                  "type" : "object"
+                },
+                "maxItems" : 24,
+                "minItems" : 0,
+                "type" : "array"
+              },
+              "passage" : {
+                "description" : "Reuse this prepared ID instead of supplying parts.",
+                "type" : "string"
+              }
+            },
+            "type" : "object"
+          },
+          "maxItems" : 4,
+          "minItems" : 1,
+          "type" : "array"
+        }
+      },
+      "required" : [
+        "sections"
+      ],
+      "type" : "object"
+    },
+    "strict" : false,
+    "type" : "function"
+  },
+  {
     "description" : "Change a rendering passage at a future whole beat after render_beat. Get its ID and parts from deck_status. Edits use compose_passage part numbers with move, remove_move, end, lead_beat or stem_moves. Targets must follow at_beat. Add layers with add_parts. Or exit_beats alone returns to the current lead over 1–16 beats, before the next lead change.",
     "name" : "revise_passage",
     "parameters" : {
@@ -4226,7 +4773,7 @@
     "type" : "function"
   },
   {
-    "description" : "Check next_start, playing and render positions, queue, scores and receipts. compact omits score details and receipts. Include stem_ids to check readiness without starting jobs.",
+    "description" : "Check next_start, coverage in bars, playing and render positions, queue, scores and receipts. Refreshes scheduling IDs after a natural handover. compact omits score details and receipts. Include stem_ids to check readiness without starting jobs.",
     "name" : "deck_status",
     "parameters" : {
       "additionalProperties" : false,
@@ -4318,7 +4865,7 @@
           "items" : {
             "type" : "string"
           },
-          "maxItems" : 8,
+          "maxItems" : 12,
           "type" : "array"
         },
         "model" : {

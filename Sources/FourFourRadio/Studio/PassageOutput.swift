@@ -17,6 +17,7 @@ struct DelayEdit: Decodable {
 
 enum PassageCommand {
   case snapshot(LiveSnapshot)
+  case queuedScore(LiveSnapshot)
   case revise(LiveRevision)
   case release(String,Int,Int)
   case delay(DelayEdit)
@@ -24,6 +25,7 @@ enum PassageCommand {
   case nextStart
   case validate([DeckPassage])
   case arm(PassagePlayer)
+  case armBatch([PassagePlayer],append:[Song])
   case cancel(String)
 }
 
@@ -150,6 +152,30 @@ final class PassageRack {
       log(text)
       return text
     }
+  }
+
+  // Stage on a separate rack so a late cue or invalid successor cannot
+  // replace any part of a good plan. Prepared players are only inspected.
+  func armBatch(_ runs: [PassagePlayer], order: [Song], current: MixDeck?, busy: Bool,
+                live: PassageStart?) throws {
+    let keys = Set(runs.map { $0.score.first.song.id })
+    guard (1...4).contains(runs.count), keys.count == runs.count else {
+      throw PlayerIssue("Use one to four distinct starting records.")
+    }
+    let staged = PassageRack()
+    staged.playing = playing
+    staged.waiting = waiting.filter { !keys.contains($0.key) }
+    for run in runs {
+      let status = staged.arm(run,order:order,current:current,busy:busy,live:live)
+      guard status.hasPrefix("Scheduled") else { throw PlayerIssue(status) }
+    }
+    try staged.validate(runs.map(\.score),live:live,order:order)
+    let previous = waiting
+    waiting = staged.waiting
+    for key in keys {
+      if let old = previous[key] { log("Cancelled \(old.score.summary) · revised") }
+    }
+    for message in staged.recent { log(message) }
   }
 
   func reconcile(_ order: [Song], current: MixDeck?, busy: Bool, live: PassageStart? = nil) {

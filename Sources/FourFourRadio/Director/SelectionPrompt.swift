@@ -100,9 +100,13 @@ extension SelectionSession {
 
   private func describeDJ(_ dj: DJTurn) async {
     if listenerTurn && !dj.playing && dj.startOpening != nil {
-      brief += "\nFor a request to play a new set, use start_opening early once you have a suitable first record. Keep working on the same turn. Use deck_status for live timing and choose_tracks for successors with queued timing. If the opening needs precise cues, samples or layers from its first beat, you can prepare it first and use choose_tracks as usual. Never start for discussion or planning alone."
+      brief += mixPoints ? "\nFor a requested demo or intricate live set, prepare the opening sections before starting. Use arrange_set and pass use_passages to start_opening with the first lead ID. It queues the linked leads and starts the performance while you continue planning. Set start_at_cue:true to begin right on the first arranged beat. For immediate play start with one record. Never start for discussion or planning alone. Check deck_status for live timing. Append successors or deliberately replace the queue to change direction."
+        : "\nFor a requested new set, start_opening can play the first record while you select the rest. Never start for discussion or planning alone."
     }
-    if !dj.spoken { brief += "\n" + MixChat.brief }
+    if !dj.spoken {
+      brief += "\n" + MixChat.brief
+      if dj.inbox?.canPublish == true { brief += "\n" + MixChat.liveBrief }
+    }
     if listenerTurn, dj.playedSet != nil {
       brief += "\nFor a listener request for handwritten set notes, read_set for the actual performance, then finish with handwritten_set_notes alone. Use short specific musical observations where useful. Omit guesses. Never turn the request into a new programme. For ordinary discussion, answer normally."
     }
@@ -141,10 +145,13 @@ extension SelectionSession {
         }
       }
       if let control = dj.deckControl {
+        context["plan_ahead_bars"] = dj.reserveBars
         let start = await control(.nextStart)
         if let data = start.data(using:.utf8), !data.isEmpty,
            let timing = try? JSONSerialization.jsonObject(with:data) as? Object {
-          context["next_start"] = timing
+          var position = timing
+          context["coverage"] = position.removeValue(forKey:"coverage")
+          if !position.isEmpty { context["next_start"] = position }
         }
       }
       if !dj.spoken { brief += "\n" + MixChat.passageBrief }

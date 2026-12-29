@@ -25,6 +25,8 @@ extension DeckPassage {
     tuning_checks flag larger pitch and timing changes, including inside patterns. layer_checks suggest beats to inspect from faders and source types alone. A gated pad may rest there. Check the busiest sustained section as well as the switch. check_handoff and rehearse_passage accept solo_parts or mute_parts (1-based part numbers, including individual pads). Compare the same beat with and without a suspect part. The local midrange report measures overlap before shared returns, not musical compatibility. On a draft use remove_parts to drop just the competing layers.
     handoff_checks flag possible competing drum parts from the score. Percentages are settings. Omitted EQ bands are 100%, omitted filter is 0. Only the listed source → target routes apply at that beat. Check the actual switch with check_handoff (local, no audio upload) or a rehearsal covering both sides. rendered_attacks measures abrupt rises after processing. Other instruments can register too. Use it to locate suspect beats, never as proof of a clean mix or a double kick.
 
+    For a short demo or live remix, plan what happens inside each record as well as at handovers. Decide where activity or space belongs. Build several minutes ahead when useful. arrange_set prepares up to four linked sections in one call. Use join:"bar" or "beat" to set a new section's initial cue automatically. With schedule:true it arms the whole batch on an existing queue. To extend it without ending the turn, link through its last lead and include append_ids for the new leads. Otherwise use its IDs with start_opening, choose_tracks or reply. Rehearse any draft by ID. A later turn can read a pending passage with compose_passage(based_on, full:true), edit and schedule a replacement, or cancel it. Use revise_passage for a running one.
+    deck_status.coverage measures remaining arranged bars in the reachable chain, excludes free play, and gives continuous_bars until the first break and first_gap_bars for its size. Scores can contain solo time. A queue of records alone contributes zero. If ongoing arranging is useful, request plan_ahead_bars on reply or choose_tracks (e.g. 64). The player checks back as that reserve runs low, subject to permission and budget. Turn it off with 0 for a planned ending. Check deck_status after lead changes. Adapt to live feedback without discarding good material.
     For an existing queue, schedule_passage as soon as ready, before further research. For new leads, include use_passages with choose_tracks. Drafts expire after the turn. Use compose_passage save_as to keep a named arrangement in this chat, even without scheduling. You can rehearse any known anchor independently of the live queue. Later recall by name with full:true or replace decks (including the lead) and recheck the timing. Only schedule if it now fits. A proposed or scheduled mix may be superseded. Use the player's playback receipts for claims about what actually played. If a cue passes, revise it or leave playback alone.
     """
   static let use: Object = ["type":"array","items":["type":"string"],"maxItems":4,
@@ -104,6 +106,7 @@ extension Director {
         ["passage","beat","seconds"]))
     }
     if live {
+      tools.append(arrangeTool)
       tools.append(tool("revise_passage","Change a rendering passage at a future whole beat after render_beat. Get its ID and parts from deck_status. Edits use compose_passage part numbers with move, remove_move, end, lead_beat or stem_moves. Targets must follow at_beat. Add layers with add_parts. Or exit_beats alone returns to the current lead over 1–16 beats, before the next lead change.",
         ["passage":id,"at_beat":["type":"integer"],"exit_beats":["type":"integer"],
          "edits":["type":"array","items":["type":"object"]] as Object,
@@ -115,7 +118,7 @@ extension Director {
          "beats":["type":"number","minimum":0.0625,"maximum":64] as Object],["passage"]))
       var checks: Object = ["compact":["type":"boolean"]]
       if stems { checks["stem_ids"] = ["type":"array","items":id] as Object }
-      tools.append(tool("deck_status","Check next_start, playing and render positions, queue, scores and receipts. compact omits score details and receipts."
+      tools.append(tool("deck_status","Check next_start, coverage in bars, playing and render positions, queue, scores and receipts. Refreshes scheduling IDs after a natural handover. compact omits score details and receipts."
         + (stems ? " Include stem_ids to check readiness without starting jobs." : ""),checks,[]))
       tools.append(tool("schedule_passage","Arm a prepared score now on an existing queued sequence without changing transport. A replacement for the same anchor supersedes a pending score. Set cancel true to remove a pending score by ID.",
         ["passage":id,"chat_cues":MixChat.schema,"cancel":["type":"boolean"]],["passage"]))
@@ -265,7 +268,7 @@ final class PassageStudio {
     var samples = pads
     if let id = args["based_on"] as? String, let base = drafts[id] {
       for clip in base.clips {
-        if let sample = clip.sample, sample.cut.loop != nil { samples[sample.cut.key] = sample }
+        if let sample = clip.sample { samples[sample.cut.key] = sample }
       }
     }
     var plan = try await Self.prepare { try DeckPassage.resolve(key,draft,songs:songs,samples:samples) }
@@ -306,7 +309,7 @@ final class PassageStudio {
 extension PassageStudio {
   func stemRequests(_ ids: [String], jobs: RadioStems, checkOnly: Bool, set: StemSet? = nil, original: Bool = false, library: Catalog, active: [String:Song],
                     known: (String)->Bool) async throws -> [String:String] {
-    guard ids.count <= StemAllowance.capacity else { throw PlayerIssue("Request up to eight separations at a time.") }
+    guard ids.count <= StemAllowance.capacity else { throw PlayerIssue("Request up to \(StemAllowance.capacity) separations at a time.") }
     guard !ids.isEmpty, Set(ids).count == ids.count else { throw PlayerIssue("Supply distinct recording IDs.") }
     // A stale lookup must not hide the live clock or other readiness results.
     // Validate a preparation batch in full before starting its first job.
@@ -320,11 +323,8 @@ extension PassageStudio {
       }
       songs.append(song)
     }
-    for song in songs {
-      try Task.checkCancellation()
-      results[song.id] = await jobs.request(song,checkOnly:checkOnly,set:set,original:original)
-    }
-    return results
+    let batch = try await jobs.requestBatch(songs,checkOnly:checkOnly,set:set,original:original)
+    return results.merging(batch) { _,value in value }
   }
 
   func perform(_ name: String, args: Object, dj: DJTurn, library: Catalog, active: [String:Song],
@@ -364,6 +364,7 @@ extension PassageStudio {
       return (try Director.json(sourceInfo(args,library:library,known:{ known($0) || sources.contains($0) })),nil)
     }
     if name == "compose_passage" {
+      if let id = args["based_on"] as? String { try await importPending(id,dj:dj) }
       let base = (args["based_on"] as? String).flatMap { drafts[$0] }
       let full = args["full"] as? Bool == true
       let score: DeckPassage

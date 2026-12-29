@@ -92,17 +92,36 @@ extension SelectionSession {
       return "Opening unavailable. Choose a single eligible library record while stopped."
     }
     do {
-      let live = try await open(song)
+      let scores = try studio.plans(args["use_passages"])
+      let order = try PassageStudio.linkedOrder(scores)
+      guard scores.isEmpty || (mixPoints && order.first == song.id) else {
+        throw PlayerIssue("Start with the first lead of the prepared chain and enable mix points.")
+      }
+      var first = song
+      if let opening = scores.first, args["start_at_cue"] as? Bool == true {
+        first.mixIntent.enterAfter = opening.first.cue
+      }
+      var songs = [first]
+      for lead in order.dropFirst() {
+        guard seen.contains(lead), !blocked.contains(lead), let next = catalog.byID[lead] else {
+          throw PlayerIssue("Choose eligible library leads for the opening.")
+        }
+        songs.append(next)
+      }
+      let players = try await studio.prepareRuns(scores)
+      try Task.checkCancellation()
+      let live = try await open(songs,players)
       guard live.song?.id == id else { throw CancellationError() }
       playback = live
-      current = song
+      current = first
       pausedSelection = false
       opened = true
-      onDeck = [id]
-      activeByID = [id:song]
-      queued = []
-      answer = try Director.json(["started":id,"position_seconds":live.position,
-        "next":"Continue this set. Leave the opening out of successor ids. Use deck_status before scheduling."])
+      onDeck = songs.map(\.id)
+      activeByID = Dictionary(uniqueKeysWithValues:songs.map { ($0.id,$0) })
+      queued = Array(songs.dropFirst())
+      answer = try Director.json(["started":id,"position_seconds":live.position,"queued":Array(onDeck.dropFirst()),
+        "passages":scores.map(\.name),
+        "next":"Check deck_status. Continue this set. Append new leads only. Use queue_action replace to change direction."])
     } catch let issue as PlayerIssue { answer = issue.localizedDescription }
     return answer
   }

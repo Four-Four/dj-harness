@@ -35,6 +35,8 @@ struct StemStorageView: View {
     _minutes = AppStorage(wrappedValue:StemAllowance.defaultMinutes,StemAllowance.key,store:defaults)
   }
 
+  @State private var cacheGB = StemBudget.selectedGB()
+  @State private var storageError = false
   @State private var expanded = false
   @State private var request = UUID()
   @State private var summary: StemStorage?
@@ -55,10 +57,24 @@ struct StemStorageView: View {
               .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
           }
           Divider()
+          Picker("Stem cache limit",selection:Binding(get:{ cacheGB },set:{ value in
+            do {
+              try StemBudget.setGB(value)
+              cacheGB = value
+              storageError = false
+              request = UUID()
+            } catch { storageError = true }
+          })) {
+            ForEach(StemBudget.choices,id:\.self) { n in Text("\(n) GB").tag(n) }
+          }.fixedSize()
+          if storageError { Text("Could not save the cache limit.").foregroundStyle(.red) }
           if let summary {
-            ProgressView(value:min(1,Double(summary.used)/Double(StemBudget.limit)))
+            let limit = Int64(cacheGB)*StemBudget.gigabyte
+            Text("The player makes room for upcoming tracks by removing the least recently used stems. Playing, queued and saved arrangements stay protected.")
+              .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            ProgressView(value:min(1,Double(summary.used)/Double(limit)))
             HStack {
-              Text(String(format:"%.1f of %.0f GB",Double(summary.used)/1e9,Double(StemBudget.limit)/1e9))
+              Text(String(format:"%.1f of %.0f GB",Double(summary.used)/1e9,Double(limit)/1e9))
               Spacer()
               Button { request = UUID() } label: { Label("Refresh",systemImage:"arrow.clockwise") }
                 .disabled(loading)
@@ -88,6 +104,7 @@ struct StemStorageView: View {
           }
         }.font(.callout).monospacedDigit().padding(.vertical,6)
           .task(id:request) {
+            cacheGB = StemBudget.selectedGB()
             loading = true
             let check = Task.detached(priority:.utility) { try StemStorage.inspect() }
             let result = try? await withTaskCancellationHandler(operation:{ try await check.value },onCancel:{ check.cancel() })

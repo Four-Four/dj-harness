@@ -50,7 +50,9 @@ struct MixReading: Sendable {
     if peak >= 0.99 { cues.append("near full scale") }
     if db < -55 { cues.append("very quiet") }
     let times = timing(envelope,bpm:bpm)
-    if times.split >= 3 { cues.append("repeated close bass attacks") }
+    // One kick sample can have a second lobe 60 ms after the first.
+    // The master envelope alone cannot attribute the pair to separate decks.
+    if times.split >= 3 { cues.append("paired low peaks (can come from one kick)") }
     if times.drift != nil { cues.append("bass pulse moving against tempo") }
     // Routing can suggest where to investigate. It cannot prove there are
     // words in a vocal stem, or that all open parts are making sound.

@@ -303,3 +303,30 @@ struct LivePlanningTests {
     #expect(RadioStems.failure(StemWorker.Failure.worker(9)).contains("status 9"))
   }
 }
+
+extension LivePlanningTests {
+  @Test @MainActor func openingPairIsEligibleAndStillEditable() async throws {
+    defer { try? FileManager.default.removeItem(at:fixture.root) }
+    let songs = try fixture.library()
+    var starts = [[String]]()
+    let turn = DJTurn(messages:[],playing:false,startOpening:{ queue,players in
+      #expect(players.isEmpty)
+      starts.append(queue.map(\.id))
+      return Playhead(song:queue.first)
+    })
+    let director = Director(provider:.openAI,model:"offline",key:"fixture",web:false)
+    let session = SelectionSession(director:director,catalog:Catalog(Array(songs.values)),history:[],current:nil,
+      excluded:["c"],recent:[],playback:Playhead(),queued:[],listenerTurn:true,clipSeconds:0,
+      mixPoints:true,placement:.idle,dj:turn)
+    session.seen = ["a","b","c"]
+    for bad in ["a","c","d","missing"] {
+      _ = try await session.startOpening(["id":"a","next_id":bad],hasSelection:false)
+      #expect(starts.isEmpty && !session.opened)
+    }
+    let result = try decode(await session.startOpening(["id":"a","next_id":"b"],hasSelection:false))
+    #expect(result["queued"] as? [String] == ["b"])
+    #expect(starts == [["a","b"]] && session.queued.map(\.id) == ["b"])
+    #expect(session.activeByID["b"]?.id == "b")
+    #expect(session.onDeck == ["a","b"])
+  }
+}

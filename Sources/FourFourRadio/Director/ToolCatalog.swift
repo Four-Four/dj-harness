@@ -173,7 +173,8 @@ extension Director {
                     ["result":prop("integer")],["result"]))
     }
     if listener, let dj, !dj.playing, dj.startOpening != nil {
-      var fields: Object = ["id":prop("string")]
+      var fields: Object = ["id":prop("string"),
+        "next_id":["type":"string","description":"Queue a second eligible track while you prepare the transition. Omit with use_passages."]]
       if mixPoints {
         fields["use_passages"] = DeckPassage.use
         fields["start_at_cue"] = ["type":"boolean","description":"Start directly at the first prepared cue. Default plays from the beginning."]

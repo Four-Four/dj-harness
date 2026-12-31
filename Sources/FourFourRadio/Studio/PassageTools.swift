@@ -15,7 +15,7 @@ extension DeckPassage {
 
   static let toolHelp = """
     Keep one lead for a layer inside a track. Example parts [{"deck":1,"id":"LEAD","cue_seconds":64,"start":0,"end":32,"lead_beat":0},{"deck":3,"id":"OTHER","cue_seconds":8,"start":8,"end":24,"loop_beats":4,"moves":[{"beat":8,"low":0}]}]. Only leads occupy queue slots. Queue them in order. The last lead continues at release. next_start here follows the draft’s last lead. Use the live clock before arming.
-    moves ramp in passage beats. To give a loop the kick, automate moves[].low on both parts and hand it back. stem_moves like {"stem":"drums","beat":16,"gain":0} fade to the target by beat 16. Anchor the start to hold until then. Stem sends follow gain, fader and ducking before deck EQ. Shared returns use shared:true on contributors, timed echo/reverb sends and a common bus. Automate feedback and feedback_filter after closing a send. Leave time for the tail before passage end.
+    moves ramp in passage beats. For a drum swap use an isolated drums stem. Mute the original drums with stem_moves and restore them when the loop ends. Use moves[].low to shape the bass on each deck. Even a full cut can leave a second kick attack. rhythm_checks flags sustained open controls and large source pulse differences, including against muted original drums. Check inspect_beat in context. stem_moves like {"stem":"drums","beat":16,"gain":0} fade to the target by beat 16. Anchor the start to hold until then. Stem sends follow gain, fader and ducking before deck EQ. Shared returns use shared:true on contributors, timed echo/reverb sends and a common bus. Automate feedback and feedback_filter after closing a send. Leave time for the tail before passage end.
     Set duck on the target with source channel 1–5. For sustained vocal gaps use answer:{"source":1,"min_beats":1,"floor":0.1} on a non-lead part. One source must span it (up to 128 source beats). Reads the isolated stem or cached vocal before the fader. Check first_gaps_beats. A local response such as {"condition":"kick_conflict","source":2,"gain":0,"hold_beats":8,"ramp_beats":1} reacts during playback. Check for false triggers. Drift threshold is ms/beat. vocal_overlap needs isolated vocals or stem_moves on both. For energy_drop a backup loop can have normal_gain:0.
     For based_on, edits use 1-based parts. move merges by beat, remove_move deletes, remove_duck clears. edits:[{"part":2,"sample_key":"PAD","transpose":2}] keeps timing and sends. replace_part changes one pad, replacing deck 5 changes them all. remove_parts drops selected non-leads. full:true alone with based_on reads the draft. Use save_as to retain it in chat. if_stems_missing can name a fallback draft with the same leads. Check the returned ID.
     """
@@ -449,6 +449,10 @@ extension PassageStudio {
     let audio = local ? nil : try AudioComparison.encode(take.pcm,seconds:seconds)
     var result: Object = ["passage":key,"beat":beat,"seconds":seconds,"rendered_attacks":report]
     result["midrange"] = midrange
+    let outside = score.rhythmChecks.flatMap { check in
+      check.offsets.isEmpty ? [check.listenBeat] : check.offsets.map(\.beat)
+    }.filter { Double($0) < beat || Double($0) >= beat + Double(seconds)/score.beat }
+    if !outside.isEmpty { result["rhythm_check_beats_outside_excerpt"] = Set(outside).sorted() }
     if let monitor { result[monitor.field] = monitor.parts.sorted() }
     guard let audio else { return (try Director.json(result),nil) }
     result["seconds_left"] = allowance-seconds

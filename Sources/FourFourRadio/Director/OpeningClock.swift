@@ -73,6 +73,11 @@ import SwiftUI
     "Opening deadline in \(remaining)s. " + (extended ? "Listener approved extra time." :
       question != nil ? "Awaiting permission. Keep working within the original deadline." : "No extra time approved.")
   }
+  var planningUpdate: String {
+    if remaining <= 30 { return status + " If asked to play, start the best available opening before the deadline." }
+    if let candidate { return status + " Reserved " + candidate.song.id + " as fallback." }
+    return status + " For a requested set, reserve a fallback while choosing the opening pair."
+  }
   func answer(_ allow: Bool) {
     guard waiting, question != nil, remaining > 0 else { return }
     question = nil

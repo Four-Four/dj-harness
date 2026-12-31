@@ -85,6 +85,8 @@ struct DJBriefTests {
       let names = Set(tools.compactMap { $0["name"] as? String })
       #expect(brief.split(whereSeparator: \.isWhitespace).count < 1400)
       #expect(brief.contains("within a minute") == listener)
+      #expect(brief.contains("opening pair") == listener && brief.contains("next_id") == listener)
+      #expect(brief.contains("rhythm_checks") && brief.contains("one kick and one bass line"))
       #expect(brief.contains("180 seconds") == listener)
       #expect(brief.contains("explicit listener approval") == listener)
       #expect(brief.contains("mix_feedback_due") == !listener)

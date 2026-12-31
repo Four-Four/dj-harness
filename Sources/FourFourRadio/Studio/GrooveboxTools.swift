@@ -1,13 +1,11 @@
 import Foundation
 
 enum Groovebox {
-  static let brief = """
-    The pattern key can be at pitch zero while individual lanes are heavily transposed. Check tuning_checks on the actual hits. To keep a rhythm while changing a hook, use based_on and replace just its lane or remove that lane by name.
-    To trade hits gradually, use groovebox with based_on and morph_to (two equal-length pattern keys), cycles:8 and an optional name or bpm. Match lane names for replacements. Offbeat hits change before strong beats. You can use grids, hits or borrowed grooves. Up to 12 lanes total, 3–32 cycles, 64 beats, 40 seconds. The resulting single pad runs the entire change. Rehearse any section before scheduling.
-    To borrow timing and accents, try a groovebox lane like {"name":"answer","sound":"rim","groove":{"key":"PAD","band":"high","gate":0.125}}. The Mac measures the pad locally once and plays only sound. Band full, low or high estimates attacks, not instruments. Use source bpm inside groove for a cut in seconds. Beat cuts know their length. Use min_velocity to drop weak hits. Borrowed hits keep their timing even with pattern swing. To try another sound, send based_on plus only the lane name and sound. Save rhythm alone via repertoire with action save, name, key, groove_only:true. Reuse via groove:{"item":"ITEM"}.
-    To rearrange a sample_bank batch on ONE lane, use its slice_set as sound. Example {"name":"Reply","beats":4,"lanes":[{"name":"chops","sound":"SLICE_SET","order":[1,2,0,-4,1,1,7,8],"step_beats":0.5}]}. Numbers select the original slices, 0 rests, negatives reverse. Use 0 for skipped slices. The order repeats. It fits each step at the lead tempo without changing pitch (50–200% of source duration). For faster cuts or a native-speed stutter use fit:false. Audition with check_key or hear_key at the intended bpm.
-    Never put toy-keyboard beeps, pitched blips, electronic doorbells or bouncy preset melodies on the sampler. This includes custom patches, PCM, transposed drums, library cuts and saved patterns. For a melodic answer, cut a real instrument or phrase from a track. For hand percussion, look for a suitable drum stem. Keep synthetic drums percussive. If a sound is borderline, hear it in the mix when possible, swap it or leave it out.
-    groovebox is your offline drum machine and sequencer. Design percussion with patch. Combine voices, library/stem cuts and patches in lanes. Example {"name":"Air","beats":4,"lanes":[{"name":"metal","sound":"hat","grid":"..X...x...X...3."}]}. A pattern key alone in sampler on deck 5 loops at the lead tempo with independent hit pitch. Each pattern takes one pad. Use additional pads for separate EQ or sends. Sidechain sees channel 5 as a whole. Inspect or vary with based_on. You can prepare these at any time, preview with sample_bank hear_key when audio is available, rehearse in context and save via repertoire. Nothing plays until scheduled. Use your judgment.
+  static let toolHelp = """
+    Design percussion with patch or combine voices and samples in lanes. {"name":"Air","beats":4,"lanes":[{"name":"metal","sound":"hat","grid":"..X...x...X...3."}]}. Defaults are 4 beats, preview 120 bpm, lane gain 0.7. Each pattern uses one pad. Separate pads allow independent EQ and sends. Sidechain sees channel 5 together.
+    Borrow timing and accents with {"name":"answer","sound":"rim","groove":{"key":"PAD","band":"high","gate":0.125}}. Only the rim plays. Use source bpm for seconds cuts. Band estimates attacks, min_velocity removes weak hits. Swing preserves borrowed timing. Save a rhythm via repertoire with groove_only:true and reuse via groove:{"item":"ITEM"}. Use based_on plus lane name and sound to replace just its instrument.
+    For a slice_set as sound use order:[1,2,0,-4,1,1,7,8] with step_beats:0.5. Zero rests, negative reverses, 1 is the first slice. Rest on skipped slices. Steps repeat at lead tempo with pitch held (50–200% length). fit:false keeps native speed.
+    For gradual replacement use {"based_on":"A","morph_to":"B","cycles":8} with equal lengths and matching lane names. Offbeat hits change first. Up to 12 lanes total, 3–32 cycles, 64 beats and 40 seconds. Check individual tuning_checks even at pattern pitch zero. Test the key via sample_bank at destination bpm.
     """
   static var fields: Object {
     let text: Object = ["type":"string"]
@@ -77,7 +75,7 @@ enum Groovebox {
 
 extension Director {
   func grooveboxTool() -> Object {
-    tool("groovebox","List instruments with {}. No toy keyboard sounds, beeps or pitched drum melodies. Give name and either patch or lanes. Use grid, timed hits, slice order or groove per lane. Defaults 4 beats, preview 120 bpm, lane gain 0.7. based_on alone reads a key. To make a new version send based_on with changed patch fields or replacement lanes by name, optional remove names. A lane with only name and sound substitutes the sound and keeps its settings. Returns a reusable sampler key. No playback.",Groovebox.fields,[])
+    tool("groovebox","Build a reusable percussion patch or pattern offline. {} lists sounds. Give name and patch or lanes. Use grid, timed hits, slice order or borrowed groove per lane. based_on reads a key. Supply changes by lane name to vary a sound, remove to drop lanes, or morph_to an equal-length pattern over cycles. Play the result on channel 5.",Groovebox.fields,[])
   }
 }
 

@@ -30,7 +30,7 @@ extension SelectionSession {
       }
       guard let response = try await exchange(policy,fixedTools:fixedTools,audioEnabled:audioEnabled) else { continue }
       let blocks = response.blocks, previousCandidates = seen.count
-      let reply = try await dispatch(blocks,policy:policy,notes:notes)
+      let reply = try await dispatch(response,policy:policy,notes:notes)
       if let immediate = reply.immediate { return immediate }
       var selection = reply.selection, results = reply.results, attachments = reply.attachments
       if let research { attachments += research.takeClips() }

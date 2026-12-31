@@ -1271,7 +1271,7 @@
     "type" : "function"
   },
   {
-    "description" : "Program up to 15 eligible IDs in order. From pause, start a requested set with timing now (default for replacement). Use queued to leave it paused. During playback use now only for an immediate change. Use reason for listener chat. Use reply to keep the queue.",
+    "description" : "Program up to 15 eligible IDs in order. From pause, start a requested set with timing now (default for replacement). Use queued to leave it paused. During playback use now only for an immediate change. Use reason for listener chat. Use reply to keep the queue. Each supplied mix_intents entry replaces that track’s directions.",
     "name" : "choose_tracks",
     "parameters" : {
       "additionalProperties" : false,
@@ -2538,7 +2538,7 @@
     "type" : "function"
   },
   {
-    "description" : "Edit a finished local multitrack by recording ID from review_performance. inspect pages through sections and versions. open a section (1-based) or saved recipe into a fresh draft. save a named version from the original or a prior version. Supply start_seconds and either a prepared passage or deck and gain (0–1, 6 = shared FX). end_seconds defaults to the end. Use original times. Append at duration. No live changes. Export from Recordings.",
+    "description" : "Edit a finished local multitrack by recording ID from review_performance. inspect pages through sections and versions. open a section (1-based) or saved recipe into a fresh draft. save a named version from the original or a prior version. Supply start_seconds and either a prepared passage or deck and gain (0–1, 6 = shared FX). end_seconds defaults to the end. Use original times. Append at duration. Save only at the listener's request. No live changes. Export from Recordings.",
     "name" : "set_studio",
     "parameters" : {
       "additionalProperties" : false,
@@ -2595,7 +2595,7 @@
     "type" : "function"
   },
   {
-    "description" : "List samples, recent_master and saved phrases. Library cuts need id, name, start_seconds and either seconds (exact time) or beats (nearest grid beat, 0.25–32). Optional stem. For master use name, master_beat and beats. Each cut is 0.02–8 seconds.",
+    "description" : "List pads or cut 0.02–8s. Use name, id, start_seconds and seconds (exact) or beats (grid) with optional stem, stem_set or slice_beats. For recent output use name, master_beat and beats, optionally channels within channel_ranges. groove_key extracts accents. check_key tests pitch, timing and repeat_beats locally. hear_key sends the preview.",
     "name" : "sample_bank",
     "parameters" : {
       "additionalProperties" : false,
@@ -2799,7 +2799,7 @@
     "type" : "function"
   },
   {
-    "description" : "List instruments with {}. No toy keyboard sounds, beeps or pitched drum melodies. Give name and either patch or lanes. Use grid, timed hits, slice order or groove per lane. Defaults 4 beats, preview 120 bpm, lane gain 0.7. based_on alone reads a key. To make a new version send based_on with changed patch fields or replacement lanes by name, optional remove names. A lane with only name and sound substitutes the sound and keeps its settings. Returns a reusable sampler key. No playback.",
+    "description" : "Build a reusable percussion patch or pattern offline. {} lists sounds. Give name and patch or lanes. Use grid, timed hits, slice order or borrowed groove per lane. based_on reads a key. Supply changes by lane name to vary a sound, remove to drop lanes, or morph_to an equal-length pattern over cycles. Play the result on channel 5.",
     "name" : "groovebox",
     "parameters" : {
       "additionalProperties" : false,
@@ -3271,7 +3271,7 @@
     "type" : "function"
   },
   {
-    "description" : "Prepare parts with resolved cues. Revise based_on with edits by part (1-based position in that draft). move merges controls at beat or inserts. remove_move deletes by beat. Set duck on the target part to replace its route or remove_duck:true to clear it. Or send replacement parts by deck and optional remove_decks. Use remove_parts on non-leads or replace_part with one replacement sampler to leave other pads intact. Revisions return changed parts and next_start. full returns all timing and controls. based_on + full alone reads the draft.",
+    "description" : "Draft a solo effect, a layer or a multi-lead mix. Only lead_beat changes the main track. Use moves for EQ and sends, shared for a common bus, duck on the target, answer for gaps. Adapt a saved technique with bindings. based_on + full reads a draft. Edit by 1-based part number or replace parts by deck. replace_part keeps sibling pads. Returns next_start. No playback.",
     "name" : "compose_passage",
     "parameters" : {
       "additionalProperties" : false,
@@ -5058,7 +5058,7 @@
     "type" : "function"
   },
   {
-    "description" : "Check next_start, coverage in bars, playing and render positions, queue, scores and receipts. Refreshes scheduling IDs after a natural handover. compact omits score details and receipts. Include stem_ids to check readiness without starting jobs.",
+    "description" : "Check next_start for earliest_cue_seconds or earliest_downbeat_seconds after scheduled music. See coverage in bars, playhead, render position, queue, scores and receipts. Refreshes scheduling IDs after a natural handover. compact omits score details and receipts. Include stem_ids to check readiness without starting jobs.",
     "name" : "deck_status",
     "parameters" : {
       "additionalProperties" : false,
@@ -5183,7 +5183,7 @@
     "type" : "function"
   },
   {
-    "description" : "Compare 2–6 sources in order. Each choice needs id and start_seconds or inherits them from the top level. Use a returned stem_set with stem, omit it for the current default, use original for old stems or stem full for the source mix. Local measurements only unless listen is true.",
+    "description" : "Compare 2–6 sources in order. Each choice needs id and start_seconds or inherits them from the top level. Use a returned stem_set with stem, omit it for the current default, use original for old stems or stem full for the source mix. Local measurements. Use listen:true to hear level-matched versions.",
     "name" : "compare_stems",
     "parameters" : {
       "additionalProperties" : false,
@@ -5262,7 +5262,7 @@
     "type" : "function"
   },
   {
-    "description" : "Hear a mixed excerpt of two supplied IDs. Use the scheduled blend or try a variation. Wait for the clip in the next response before choosing.",
+    "description" : "Hear a mixed excerpt of two supplied IDs. Use based_on to change a take. Wait for delivery before choosing via use_auditions. A third-deck loop needs at least 8 bars of matched overlap and alignment.expected_gap_ms within ±12 ms. loop.bass_swap gives it the lows. remove_loop compares without it.",
     "name" : "audition_transition",
     "parameters" : {
       "additionalProperties" : false,
@@ -5697,6 +5697,29 @@
         "id",
         "start_seconds",
         "seconds"
+      ],
+      "type" : "object"
+    },
+    "strict" : false,
+    "type" : "function"
+  },
+  {
+    "description" : "Optional local reference for unfamiliar tools. Request up to four names together for usage, examples and edge cases. No playback or audio. You can call any tool directly.",
+    "name" : "tool_help",
+    "parameters" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "tools" : {
+          "items" : {
+            "type" : "string"
+          },
+          "maxItems" : 4,
+          "minItems" : 1,
+          "type" : "array"
+        }
+      },
+      "required" : [
+        "tools"
       ],
       "type" : "object"
     },

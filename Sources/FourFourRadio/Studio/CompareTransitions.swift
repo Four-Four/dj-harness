@@ -26,9 +26,8 @@ extension Director {
 }
 
 struct TransitionComparison {
-  static let brief = """
-    On decks 1–4, including leads, stem_moves on a track part can change drums, bass, vocals or instruments without spending another deck. Check cached_stems via layer_sources. Use request_stems if available. A move like {"stem":"drums","beat":16,"gain":0} fades those drums out by beat 16 from their last setting. Anchor the starting beat to hold until then. Echo and reverb sends follow stem gain, deck fader and ducking, before deck EQ. The last lead returns to the original mix after the passage.
-    compare_transitions privately measures 2–4 versions. For a draft, try variants [{"passage":"ID","beat":12},{"passage":"ID","beat":12,"edits":[{"part":1,"move":{"beat":16,"low":0}}]}]. Or supply from, to and pair variants [{},{"bass_in":0.8}]. Use returned passage IDs with use_passages or pair IDs with use_auditions. If listen is available, listen:true sends all variants together at matched mono RMS for the next reply. Use the original levels in the measurements for gain decisions. Keep seconds × variants within the clip allowance. Measurements alone never mean you heard it. Choose freely, including intentional overlaps or no comparison.
+  static let toolHelp = """
+    For drafts compare variants [{"passage":"ID","beat":12},{"passage":"ID","beat":12,"edits":[{"part":1,"move":{"beat":16,"low":0}}]}]. For pairs supply from, to and variants [{},{"bass_in":0.8}]. Compare the same instant. Use returned passage IDs with use_passages or pair IDs with use_auditions. Judge gain from original measurements.
     """
   var rows = [Object]()
   var clips = [AudioComparison.Passage]()

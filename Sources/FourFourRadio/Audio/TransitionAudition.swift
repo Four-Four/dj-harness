@@ -27,7 +27,7 @@ enum TransitionAudition {
     "description": "Use these audition IDs from this turn for adjacent pairs in the resulting queue. One version per pair. No need to repeat its settings. Omit to keep the normal plan. Cannot interrupt a mix or move playback backwards."
   ]
 
-  static let brief = """
+  static let toolHelp = """
     preview_transition estimates placement. audition_transition renders the actual mix. Spend listening time where it could change your mind. You might listen for the instant a new rhythm takes over, whether the bass loses weight, or whether one hook crowds the other. Use based_on to revisit a delivered take. The same offset_seconds lets you compare versions at the same point in the overlap.
 
     alignment estimates timing from the sources. rendered_alignment measures the two main decks after tempo adjustment and before EQ in this clip. A positive gap means the incoming attacks are late. A small advance_ms can move them earlier. Use your ears when judging the groove. A missing measurement means uncertain timing. rendered_attacks flags coincident or closely spaced attacks after processing. They can be other percussion. Listen to the highlighted beats before deciding.
@@ -300,7 +300,7 @@ extension Director {
       fields["remove_loop"] = ["type":"boolean","description":"Remove the third deck from a previous take. Omit loop when true."]
     }
     return tool("audition_transition",
-      "Hear a mixed excerpt of two supplied IDs. Use the scheduled blend or try a variation. Wait for the clip in the next response before choosing.",
+      "Hear a mixed excerpt of two supplied IDs. Use based_on to change a take. Wait for delivery before choosing via use_auditions." + (mixPoints ? " A third-deck loop needs at least 8 bars of matched overlap and alignment.expected_gap_ms within ±12 ms. loop.bass_swap gives it the lows. remove_loop compares without it." : ""),
       fields, ["from", "to", "seconds"])
   }
 }

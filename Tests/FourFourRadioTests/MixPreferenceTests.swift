@@ -122,6 +122,8 @@ struct MixPreferenceTests {
   @Test(arguments:[Provider.openAI,.anthropic])
   func sharedDjBriefAndLocalChecksSurviveProviderChange(_ provider: Provider) async throws {
     let guidance = "Keep the closing records mellow."
+    let bank = RadioSampleBank()
+    bank.recent.append(try RecentMixTests().tone(0.15),head:Playhead(song:first,bpm:120))
     var director = Director(provider:provider,model:provider == .openAI ? "gpt-6.3-astra" : "fixture",key:"fixture",web:false)
     var received = false
     director.transport = { request in
@@ -142,6 +144,11 @@ struct MixPreferenceTests {
         payload = ["content":[block],"stop_reason":"tool_use"]
       }
       let names = (body["tools"] as? [Object] ?? []).compactMap { $0["name"] as? String }
+      #expect(brief.prefix(600).contains("almost never simply play one track after another"))
+      #expect(brief.contains("inside tracks") && !brief.contains("For a short demo or live remix"))
+      let layers = try #require(context["recent_layers"] as? [Object])
+      #expect(layers.first?["lead"] as? String == first.id)
+      #expect(layers.first?["played_s"] as? Double == 0.5 && layers.first?["layer_s"] as? Double == 0)
       #expect(brief.contains("one kick") && brief.contains("technical faults") && brief.contains("explicitly asks"))
       #expect(brief.contains("ducking") && !brief.contains(guidance))
       #expect(names.contains("check_handoff") && !names.contains("rehearse_passage"))
@@ -152,7 +159,7 @@ struct MixPreferenceTests {
     }
     let selection = try await director.select(catalog:Catalog([first,second]),instructions:[],notes:"",history:[],
       current:first,excluded:["a"],queued:[second],listenerTurn:true,mixPoints:true,
-      dj:DJTurn(messages:[],playing:true,mixPreferences:guidance))
+      dj:DJTurn(messages:[],playing:true,mixPreferences:guidance,sampleBank:bank))
     #expect(received && selection.suggestedMixPreferences == nil)
   }
 

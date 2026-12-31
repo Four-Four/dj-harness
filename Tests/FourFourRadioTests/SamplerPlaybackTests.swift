@@ -30,12 +30,12 @@ extension SamplerTests {
       switch turn {
       case 1:
         let brief = try AstraPayload.developer(body)
-        #expect(brief.contains("sample_bank") && brief.contains("repeat_beats") && brief.contains("hear_key"))
         let schemas = try Director.json(body["tools"]!)
+        #expect(brief.contains("sample_bank") && schemas.contains("repeat_beats") && schemas.contains("hear_key"))
         for control in ["shape_delay","feedback_filter","depth_db","groove_key","master_beat","save_as","until_cycle","slice_beats"] {
           #expect(schemas.contains(control))
         }
-        #expect(brief.contains("Channel 5") && brief.contains("duck") && brief.contains("feedback_filter"))
+        #expect(brief.contains("Channel 5") && brief.contains("duck") && schemas.contains("feedback_filter"))
         #expect(schemas.contains("sampler") && schemas.contains("velocity") && schemas.contains("reverse"))
         name = "sample_bank"
         args = capture

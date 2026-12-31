@@ -17,6 +17,65 @@ struct LiveMixReviewTests {
     for _ in 0..<(2*seconds) { bank.recent.append(buffer,head:head) }
   }
 
+  @Test func trackBodyAndHandoffHaveSeparateLayerHistory() throws {
+    defer { try? FileManager.default.removeItem(at:fx.root) }
+    let songs = try fx.library()
+    typealias Part = PassageDraft.Part
+    let score = try DeckPassage.resolve("layer",.init(parts:[
+      Part(deck:1,id:"a",start:0,end:8,cue_seconds:1,lead_beat:0),
+      Part(deck:2,id:"b",start:4,end:12,cue_seconds:1,lead_beat:8),
+      Part(deck:3,id:"c",start:2,end:6,cue_seconds:1,loop_beats:2)
+    ]),songs:songs)
+    let player = try PassagePlayer(score)
+    let recent = bank.recent
+    let buffer = try PerformanceWindow.buffer(frames:4096)
+    while player.frame < player.total {
+      let offset = player.frame, lead = player.leadIndex
+      var head = Playhead(song:player.lead.song,bpm:score.bpm)
+      try player.render(buffer)
+      head.decks = player.monitor(from:offset,leader:lead)
+      if offset == 0 { #expect(recent.recentLayers.isEmpty) }
+      recent.append(buffer,head:head,score:score)
+    }
+    let history = recent.recentLayers
+    try #require(history.count == 2)
+    #expect(history[0]["lead"] as? String == "a" && history[0]["played_s"] as? Double == 4)
+    #expect(history[0]["overlap_s"] as? Double == 2)
+    #expect(history[0]["layer_s"] as? Double == 2)
+    #expect(history[0]["layer_outside_overlap_s"] as? Double == 1)
+    #expect(history[1]["lead"] as? String == "b" && history[1]["layer_s"] as? Double == 0)
+    recent.interrupt()
+    #expect(recent.recentLayers.isEmpty)
+  }
+
+  @Test func samplerIsOneChannelAndIdlePartsAreExcluded() throws {
+    let recent = bank.recent
+    let buffer = try RecentMixTests().tone(0.1)
+    func channel(_ id: Int, _ role: DeckMonitor.Channel.Role) -> DeckMonitor.Channel {
+      .init(id:id,title:"Track",artist:"Test",role:role,seconds:0,bands:.one,peak:0.25)
+    }
+    var pad = channel(5,.layer)
+    pad.otherPads = [channel(5,.layer)]
+    var tail = channel(4,.layer)
+    tail.state = .finished
+    tail.hasReturns = true
+    var head = Playhead(song:Song(id:"a",title:"A",url:fx.root),bpm:120)
+    head.decks = DeckMonitor(channels:[channel(1,.lead),pad,tail],name:"Test",beat:0,beats:8,remaining:4)
+    recent.append(buffer,head:head)
+    head.decks?.channels[1].summedPeak = 0
+    recent.append(buffer,head:head)
+    head.decks?.channels[1].state = .waiting(0.1)
+    head.decks?.channels[1].summedPeak = 1
+    recent.append(buffer,head:head)
+    let row = try #require(recent.recentLayers.first)
+    #expect(row["played_s"] as? Double == 1.5 && row["sampler_s"] as? Double == 0.5)
+    #expect(row["layer_s"] as? Double == 0.5 && row["overlap_s"] as? Double == 0)
+    for id in ["b","c","d"] { try play(Song(id:id,title:id,url:fx.root),level:0.2,seconds:1) }
+    #expect(recent.recentLayers.compactMap { $0["lead"] as? String } == ["b","c","d"])
+    recent.clear()
+    #expect(recent.recentLayers.isEmpty)
+  }
+
   @Test @MainActor func keepsActualHandoffEvenWithoutWarningsAndHonorsAllowance() async throws {
     let a = Song(id:"a",title:"Outgoing",url:fx.root), b = Song(id:"b",title:"Incoming",url:fx.root)
     try play(a,level:0.1)

@@ -9,7 +9,7 @@ final class DJSearchSets: @unchecked Sendable {
 
   var counts: [String:Int] { lock.withLock { sets.mapValues(\.count) } }
 
-  static let brief = """
+  static let toolHelp = """
     list_tracks and search_library can save_as a short name (all matches before paging, replaces that name). count_only skips rows. within intersects named sets, without subtracts sets. Use only_ids for details on a shortlist. Filters and eligibility still apply. The last 64 saved searches last until a new chat, library reload or restart.
     """
 

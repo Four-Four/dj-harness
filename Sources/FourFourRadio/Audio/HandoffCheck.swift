@@ -68,6 +68,24 @@ final class AttackReview {
   private let pair: Bool
   var comparison: ComparisonMeter?
   var layers: LayerReview?
+  private var probes = [Int:[DeckReading]]()
+  func inspect(_ row: DeckReading, frame: Int) {
+    guard frame >= start, frame < stop else { return }
+    probes[row.deck,default:[]].append(row)
+  }
+  var deckEvidence: [Object] {
+    probes.keys.sorted().compactMap { deck in
+      guard let rows = probes[deck], !rows.isEmpty else { return nil }
+      var row: Object = ["deck":deck,"response_active":rows.contains { $0.reacting }]
+      if let value: Int = rows.map(\.low).max() { row["peak_low_db"] = value }
+      if let value: Int = rows.map(\.mid).max() { row["peak_mid_db"] = value }
+      if let value: Int = rows.map(\.high).max() { row["peak_high_db"] = value }
+      if let value: Int = rows.compactMap(\.vocal).max() { row["vocal_stem_db"] = value }
+      if let value: Int = rows.compactMap(\.attack_ms).last { row["attack_offset_ms"] = value }
+      if let value: Int = rows.compactMap(\.drift_ms).last { row["drift_ms_per_beat"] = value }
+      return row
+    }
+  }
 
   init(start: Int, count: Int, period: Double, pair: Bool = false) {
     self.start = start

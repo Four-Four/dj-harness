@@ -4,11 +4,12 @@ import SwiftUI
 /// display do not need to lay out again when the elapsed time changes.
 struct PlanningStatus: View {
   @ObservedObject var work: DJWorkLog
+  var clock: OpeningClock? = nil
   let show: () -> Void
   var body: some View {
     if let opening = work.opening {
       TimelineView(.periodic(from:opening.started,by:1)) { tick in
-        PlanningRow(plan:opening,now:tick.date,show:show)
+        PlanningRow(plan:opening,now:tick.date,show:show,limit:clock?.waiting == true && opening.selecting ? clock?.remaining : nil)
       }
     }
   }
@@ -18,11 +19,12 @@ struct PlanningRow: View {
   let plan: OpeningPlan
   let now: Date
   let show: () -> Void
+  var limit: Int? = nil
   @Environment(\.colorScheme) private var scheme
 
   var body: some View {
     let accent = RadioPalette(scheme:scheme).accent
-    let estimate = plan.estimate(at:now)
+    let estimate = limit.map { String(format:"Prep limit in %d:%02d",$0/60,$0%60) } ?? plan.estimate(at:now)
     let elapsed = plan.clock(at:now)
     let detail = plan.detail
     Button(action:show) {

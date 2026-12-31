@@ -7,7 +7,7 @@ extension Director {
       "enum": LibraryExploration.Session.columns] as Object, "uniqueItems": true] as Object
     listing["limit"] = ["type": "integer", "minimum": 1] as Object
     return tool("list_tracks",
-        "The local catalogue in compact rows. ID is always included. Default columns are artist and title. Omit filters for all music, or filter on any fields. Arrays mean OR, different fields mean AND. Query searches metadata and descriptions. Default limit 200. Request a larger limit, even the whole catalogue, or page with next_offset. Large results count toward context on subsequent requests." +
+        "The local catalog in compact rows. ID is always included. Default columns are artist and title. Omit filters for all music, or filter on any fields. Arrays mean OR, different fields mean AND. Query searches metadata and descriptions. Default limit 200. Request a larger limit, even the whole catalog, or page with next_offset. Large results count toward context on subsequent requests." +
         (analysis ? " Sorted by ID. You can resume with the same filters and next_offset after reopening an unchanged library." : ""),
         listing, [])
   }

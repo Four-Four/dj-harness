@@ -37,7 +37,6 @@ struct SettingsSwitch: View {
 
 struct MixPreferenceControls: View {
   @ObservedObject var preferences: MixPreferences
-  @Binding var mixPoints: Bool
   @State private var editing = false
   @State private var draft = ""
   @FocusState private var focused: Bool
@@ -47,10 +46,6 @@ struct MixPreferenceControls: View {
 
   var body: some View {
     VStack(alignment:.leading,spacing:13) {
-      SettingsSwitch(title:"Use analysed mix points",
-        detail:mixPoints ? "The DJ can choose where each mix starts and ends." :
-          "Tracks usually play through to the final bars.",isOn:$mixPoints)
-      Divider()
       SettingsSwitch(title:"Ask for feedback during sets",isOn:$preferences.ask)
       Divider()
       VStack(alignment:.leading,spacing:7) {
@@ -58,7 +53,7 @@ struct MixPreferenceControls: View {
           Text("Mix style").font(.body.weight(.medium))
           Spacer(minLength:6)
           if !editing {
-            Button(saved == nil ? "Customise…" : "Edit…") {
+            Button(saved == nil ? "Customize…" : "Edit…") {
               draft = preferences.guidance
               editing = true
               focused = true
@@ -89,8 +84,7 @@ struct MixPreferenceControls: View {
             Label(saved == nil ? "DJ default" : "Saved on this Mac",
                   systemImage:saved == nil ? "waveform" : "checkmark.circle.fill")
               .font(.caption.weight(.semibold)).foregroundStyle(accent)
-            Text(saved ?? (mixPoints ? "Mix out earlier, vary the length of blends and take musical risks." :
-              "Vary the length of blends and take musical risks."))
+            Text(saved ?? "Mix out earlier, vary the length of blends and take musical risks.")
               .font(.callout).lineSpacing(1).fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
           }
           .frame(maxWidth:.infinity,alignment:.leading).padding(11)
@@ -135,7 +129,6 @@ struct Preferences: View {
   @AppStorage("descriptionReasoningEffort") private var effort = DescriptionEffort.automatic
   @AppStorage("rememberAPIKeyChoice") private var remember = true
   @State private var confirmAccountSwitch = false
-  @State private var mixPoints = false
   @State private var web = false
   @State private var beatport = false
   @State private var clipSeconds = 0
@@ -485,9 +478,10 @@ struct Preferences: View {
       } label: { Label("Copy output details", systemImage: "doc.on.doc") }
       .buttonStyle(.plain).font(.callout.weight(.medium)).foregroundStyle(palette.accent)
       settingsSection("Transitions") {
-        MixPreferenceControls(preferences:station.mixPreferences,
-          mixPoints:Binding(get:{mixPoints},set:{station.mixPoints = $0}))
-          .onReceive(station.$mixPoints.removeDuplicates()) { mixPoints = $0 }
+        MixPreferenceControls(preferences:station.mixPreferences)
+      }
+      settingsSection("Recording") {
+        StudioCaptureSwitch(recording:station.recording)
       }
     }
   }
@@ -883,7 +877,7 @@ private struct PassageScanControl: View {
       }
       Spacer()
       Toggle("Index musical passages",isOn:$scan.enabled).labelsHidden().toggleStyle(.switch)
-        .help("Analyse local audio in the background. Switching off pauses analysis and keeps saved results.")
+        .help("Analyze local audio in the background. Switching off pauses analysis and keeps saved results.")
     }
   }
 }

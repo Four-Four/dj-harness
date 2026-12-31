@@ -35,6 +35,7 @@ struct PassageDraft: Codable, Sendable {
     var duck: Duck?
     var answer: PhraseAnswer?
     var shared: Bool?
+    var response: LocalResponse?
 
     var effects: [String] {
       let keys = moves ?? []
@@ -62,13 +63,28 @@ struct PassageDraft: Codable, Sendable {
     parts.indices.filter { parts[$0].lead_beat != nil }
       .sorted { parts[$0].lead_beat! < parts[$1].lead_beat! }
   }
+  func missingStems(_ songs:[String:Song]) throws -> Bool {
+    for p in parts where p.sampler == nil && (p.stem != nil || p.stem_moves?.isEmpty == false) {
+      guard let song = songs[p.id] else { throw PlayerIssue("Unknown stem source.") }
+      let files: [String:URL]
+      if let key = p.stem_set, key != "original" {
+        guard let cached = try? StemSet.open(key,song.url) else { return true }
+        files = cached.files
+      } else if p.stem_set == nil, let best = StemSet.best(song.url) { files = best.files }
+      else { files = StemSeparationService.radioStems(for:song.url) }
+      let needed = p.stem.map { [$0] } ?? StemLane.allCases.map(\.rawValue)
+      if !needed.allSatisfy({ files[$0] != nil }) { return true }
+    }
+    return false
+  }
+
   func validate() throws {
     guard (1...24).contains(parts.count), (1...768).contains(length),
           let first = leads.first, let last = leads.last,
           parts[first].lead_beat == 0, parts[first].start == 0,
           parts[first].advance_ms ?? 0 == 0, parts[last].end == length,
           Set(leads.map { parts[$0].id }).count == leads.count
-    else { throw PlayerIssue("Begin with one full record leading at beat 0. Keep the last lead running to the end. Use each lead ID once.") }
+    else { throw PlayerIssue("Begin with one full track leading at beat 0. Keep the last lead running to the end. Use each lead ID once.") }
     try bus?.validate(length:length)
     for (i,p) in parts.enumerated() {
       guard p.sampler == nil ? (1...4).contains(p.deck) : p.deck == 5 else {
@@ -82,6 +98,7 @@ struct PassageDraft: Codable, Sendable {
         throw PlayerIssue("Pair stem_set with a stem or stem_moves.")
       }
       try StemMove.validate(p)
+      try p.response?.validate(p, all:parts)
       if let duck = p.duck {
         try duck.validate(available:Set(parts.filter {
           $0.deck != p.deck && $0.start < p.end && p.start < $0.end
@@ -102,7 +119,7 @@ struct PassageDraft: Codable, Sendable {
       }
       if let lead = p.lead_beat {
         guard (p.start..<p.end).contains(lead), p.loop_beats == nil, p.stem == nil, p.sync != false
-        else { throw PlayerIssue("Use a synced, unlooped full record as lead. Use stem_moves on the lead. Put a loop or single isolated stem on another deck.") }
+        else { throw PlayerIssue("Use a synced, unlooped full track as lead. Use stem_moves on the lead. Put a loop or single isolated stem on another deck.") }
       }
       if let n = p.loop_beats, !(1...64).contains(n) || n > p.end-p.start {
         throw PlayerIssue("Fit at least one complete 1–64 beat loop inside its part.")
@@ -158,6 +175,7 @@ struct DeckPassage: Sendable {
         pad["swing"] = sample.cut.loop?.swing ?? sequence.swing
         row["sampler"] = pad
       }
+      if let rule = part.response { row["response"] = try? JSONSerialization.jsonObject(with:JSONEncoder().encode(rule)) }
       row["stem_set"] = part.stem_set
       if let moves = part.stem_moves, !moves.isEmpty {
         row["stem_moves"] = try? JSONSerialization.jsonObject(with:JSONEncoder().encode(moves))
@@ -179,6 +197,7 @@ struct DeckPassage: Sendable {
   let leads: [Int]
   let bpm: Double
   let continuation: PassageStart
+  var fallbackFor: String?
   var chatCues: [MixChat.Cue] = []
   var beat: Double { 60/bpm }
   var first: Clip { clips[leads[0]] }
@@ -206,7 +225,7 @@ struct DeckPassage: Sendable {
     var draft = draft
     let leads = draft.leads
     let root = draft.parts[leads[0]]
-    guard let song = songs[root.id] else { throw PlayerIssue("Unknown lead record.") }
+    guard let song = songs[root.id] else { throw PlayerIssue("Unknown lead track.") }
     let anchor = try MixDeck(song)
     func closest(_ deck: MixDeck, _ cue: Double) -> Int? {
       let i = deck.beats.indices.min { abs(deck.beats[$0].time-cue) < abs(deck.beats[$1].time-cue) }

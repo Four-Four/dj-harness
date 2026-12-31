@@ -4,7 +4,7 @@ DJ Harness lets a language model play a live DJ set from your music library on m
 
 > Play an hour of Detroit house. Give the percussion room to build.
 >
-> Take the rhythm of those hi-hats and play it on a rimshot over the next record.
+> Take the rhythm of those hi-hats and play it on a rimshot over the next track.
 
 The model can search your collection, cut samples, rehearse transitions and revise an arrangement. Your Mac keeps time, mixes four decks and runs a sampler on channel 5. Playback continues while the model plans the next mix. Notes and track pairings stay with your library when you switch models.
 
@@ -20,7 +20,7 @@ The script builds and signs the app locally, verifies the signature and runs a s
 
 1. In **Settings → Music source**, choose an audio folder or a rekordbox XML export. For direct, read-only access to `master.db`, supply your own database key and select **Save in Keychain**.
 2. In **Settings → AI model**, connect OpenAI or Anthropic, choose a model and click **Apply**. Review [privacy and costs](#privacy-and-costs) before your first request.
-3. In **Settings → Playback**, select your output device. Enable **Use analysed mix points** for multi-deck arrangements, rehearsals and sampling.
+3. In **Settings → Playback**, select your output device. Multi-deck arrangements, rehearsals and sampling are available automatically.
 4. Send a request in chat. Open **Activity** to follow the model’s searches, auditions and mixing decisions.
 
 To refresh your library during playback, use **Re-sync rekordbox** or **Rescan folder**. For XML, export to the same file first.

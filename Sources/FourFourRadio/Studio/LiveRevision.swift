@@ -34,7 +34,7 @@ struct LiveRevision {
       let i = number-1, p = draft.parts[i]
       guard p.end >= beat, p.sampler == nil || edit["end"] == nil,
             (edit["end"] as? Int ?? p.end) > beat else {
-        throw PlayerIssue("Only resize a continuing record or loop. Fade layers to zero to remove them.")
+        throw PlayerIssue("Only resize a continuing track or loop. Fade layers to zero to remove them.")
       }
       if let lead = edit["lead_beat"] {
         guard let old = p.lead_beat, old > beat, let new = lead as? Int, new > beat else {

@@ -159,7 +159,6 @@ struct DJTurnTests {
                      .init(listener:false,text:"It leaves the drums a lot of space. The bass comes in late, just as the chords drop away.")]
     station.audio = OutputState(head: Playhead(playID: UUID(), song:song, position:122, duration:300,bpm:128),
                                 upcoming:[next], playing:true, mixPoints:.ready(exit:233,entry:18,bars:16))
-    station.mixPoints = true
     let followUp = try #require(DJTurn.FollowUp(["seconds": 12, "purpose": "Look for older techno with the same swing.", "suggested_requests": 6] as Object))
     let sink = station.work.begin(.listener, purpose: "Play Detroit techno with some swing.") { _ in }
     sink(DirectorMessage(1,"DJ","search_library","genre = Techno"))

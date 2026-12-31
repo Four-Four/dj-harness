@@ -62,6 +62,16 @@ extension SelectionSession {
         try Task.checkCancellation()
         answer = (error as? PlayerIssue)?.localizedDescription ?? "Cannot compare these alternatives."
       }
+    case "set_studio":
+      guard listenerTurn, dj != nil, mixPoints, dj?.recordingReview == nil else { break }
+      do {
+        let result = try await studio.editSet(args,library:catalog,active:activeByID)
+        if let tracks = result["tracks"] as? [String:String] { seen.formUnion(tracks.keys) }
+        answer = try Director.json(result)
+      } catch {
+        try Task.checkCancellation()
+        answer = (error as? PlayerIssue)?.localizedDescription ?? "Cannot edit the recording. Check its source and available disk space."
+      }
     case "repertoire", "review_performance":
       guard dj != nil, mixPoints else { break }
       do {

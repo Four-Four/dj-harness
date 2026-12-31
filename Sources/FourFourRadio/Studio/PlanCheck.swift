@@ -95,7 +95,7 @@ extension PassageStudio {
     var songs = [String:Song]()
     for id in order {
       guard known(id), let song = active[id] ?? library.byID[id], library.material[id] == nil else {
-        throw PlayerIssue("Use known lead records in order.")
+        throw PlayerIssue("Use known lead tracks in order.")
       }
       songs[id] = song
     }

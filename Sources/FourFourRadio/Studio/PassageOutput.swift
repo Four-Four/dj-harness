@@ -1,6 +1,6 @@
 import Foundation
 
-struct DelayEdit: Decodable {
+struct DelayEdit: Codable {
   let passage: String
   var part: Int?
   var feedback, feedback_filter: Float?
@@ -43,12 +43,12 @@ final class PassageRack {
     report?(value)
   }
   func clear(_ reason: String) {
-    for run in waiting.values { log("Cancelled \(run.score.summary) · " + reason) }
+    for run in waiting.values { log("Canceled \(run.score.summary) · " + reason) }
     waiting.removeAll()
   }
   func cancel(_ key: String, reason: String) {
     if let run = waiting.removeValue(forKey:key) {
-      log("Cancelled \(run.score.summary) · " + reason)
+      log("Canceled \(run.score.summary) · " + reason)
     }
   }
   func start(_ key: String) -> PassagePlayer? {
@@ -160,7 +160,7 @@ final class PassageRack {
                 live: PassageStart?) throws {
     let keys = Set(runs.map { $0.score.first.song.id })
     guard (1...4).contains(runs.count), keys.count == runs.count else {
-      throw PlayerIssue("Use one to four distinct starting records.")
+      throw PlayerIssue("Use one to four distinct starting tracks.")
     }
     let staged = PassageRack()
     staged.playing = playing
@@ -173,7 +173,7 @@ final class PassageRack {
     let previous = waiting
     waiting = staged.waiting
     for key in keys {
-      if let old = previous[key] { log("Cancelled \(old.score.summary) · revised") }
+      if let old = previous[key] { log("Canceled \(old.score.summary) · revised") }
     }
     for message in staged.recent { log(message) }
   }

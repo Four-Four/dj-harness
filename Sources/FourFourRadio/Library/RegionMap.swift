@@ -74,7 +74,7 @@ enum RegionMap {
       voices = RegionVoices(spans:stem.vocalSpans,source:"vocal stem level, 0.1 s bins")
     } else { voices = RegionVoices.from(song,placement:placement) }
     var result: Object = ["id":song.id,"start_seconds":rounded(a),"end_seconds":rounded(b),
-      "grid":hasGrid ? "recording downbeats" : placement != nil ? "analysed meter" :
+      "grid":hasGrid ? "recording downbeats" : placement != nil ? "analyzed meter" :
         hasTempo ? "estimated from BPM, phase unknown" : "2 second windows, meter unknown",
       "units":"Source seconds. Low = 130 Hz low-pass RMS. Attack counts and dominant pitch classes are estimates. Loop candidates need listening."]
     if hasGrid, first+count > down.count { result["grid_end_extrapolated_after_seconds"] = rounded(down.last!) }

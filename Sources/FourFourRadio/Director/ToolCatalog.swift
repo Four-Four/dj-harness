@@ -70,7 +70,7 @@ extension Director {
       ] as Object,
       "introductions": [
         "type": "array", "maxItems": 4,
-        "description": "One first-person introduction per ID in play order. Supply why_this_track as a brief off-air musical connection for the presenter. If the text relies on a specific preceding record, set after_id to its ID so a queue change can trigger a rewrite.",
+        "description": "One first-person introduction per ID in play order. Supply why_this_track as a brief off-air musical connection for the presenter. If the text relies on a specific preceding track, set after_id to its ID so a queue change can trigger a rewrite.",
         "items": ["type": "object", "additionalProperties": false, "required": ["id", "text", "presenter", "guests"],
                   "properties": RadioLineup.schema.merging([
                     "id": prop("string"), "text": prop("string"), "why_this_track": prop("string"),
@@ -104,7 +104,7 @@ extension Director {
         search, []),
       tool(
         "explore_connections",
-        "Explore musical neighbours of a known recording. Routes: explore mixes evidence, notebook follows saved directed pairs, related follows credits, tags and artists, sound compares local audio, detour crosses genres. Supports search filters, prefer, sound, offset and limit.",
+        "Explore musical neighbors of a known recording. Routes: explore mixes evidence, notebook follows saved directed pairs, related follows credits, tags and artists, sound compares local audio, detour crosses genres. Supports search filters, prefer, sound, offset and limit.",
         connections, ["seed_id"]),
       tool(
         "inspect_tracks",
@@ -142,6 +142,13 @@ extension Director {
     }
     if listener, dj?.playedSet != nil { t += notebookTools }
     if let dj, mixPoints {
+      if listener, hasMemory, dj.recordingReview == nil {
+        t.append(tool("set_studio","Edit a finished local multitrack by recording ID from review_performance. inspect pages through sections and versions. open a section (1-based) or saved recipe into a fresh draft. save a named version from the original or a prior version. Supply start_seconds and either a prepared passage or deck and gain (0–1, 6 = shared FX). end_seconds defaults to the end. Use original times. Append at duration. No live changes. Export from Recordings.",
+          ["action":["type":"string","enum":["inspect","open","save"]] as Object,
+           "recording":prop("string"),"section":prop("integer"),"offset":prop("integer"),"version":prop("string"),
+           "recipe":prop("string"),"name":prop("string"),"start_seconds":prop("number"),"end_seconds":prop("number"),
+           "passage":prop("string"),"deck":prop("integer"),"gain":prop("number")],["action","recording"]))
+      }
       t += passageTools(audio: canSendClips && auditions && playbackAudio, live: dj.deckControl != nil, stems: dj.stems != nil)
       if dj.stems != nil {
         t.append(tool("request_stems",
@@ -171,7 +178,11 @@ extension Director {
         fields["use_passages"] = DeckPassage.use
         fields["start_at_cue"] = ["type":"boolean","description":"Start directly at the first prepared cue. Default plays from the beginning."]
       }
-      t.append(tool("start_opening","Start an eligible record for a requested new set. Optional use_passages prepares the linked opening before playback and queues its other leads automatically. Replaces a paused set. Continue planning in this turn. Never for a question, a preview or a request to prepare for later.",
+      if dj.openingClock != nil {
+        t.append(tool("reserve_opening","For a requested live set only. Select a playable first track as a fallback at the deadline. Replace by calling again. Optional reason asks the listener for 3 extra minutes once. Only the listener can grant time. Start earlier with start_opening.",
+          ["id":prop("string"),"reason":["type":"string","maxLength":200] as Object],["id"]))
+      }
+      t.append(tool("start_opening","Start an eligible track for a requested new set. Optional use_passages prepares the linked opening before playback and queues its other leads automatically. Replaces a paused set. Continue planning in this turn. Never for a question, a preview or a request to prepare for later.",
                     fields,["id"]))
     }
     if playbackAudio && canSendClips { t.append(listenTool) }

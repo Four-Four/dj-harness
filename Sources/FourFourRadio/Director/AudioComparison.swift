@@ -16,7 +16,7 @@ enum AudioComparison {
   /// Keep the position and identity of earlier audio in that conversation,
   /// without retaining the waveform or charging for it again.
   struct Batch {
-    private var sources = [String: (ids: [String], evidence: String)]()
+    private var sources = [String: (ids: [String], evidence: String, origin: Passage.Origin)]()
     private var parts = [Object]()
     private var clips = [(id: String, label: String, display: String, seconds: Int, silent: Bool)]()
     var seconds: Int { clips.reduce(0) { $0 + $1.seconds } }
@@ -34,7 +34,7 @@ enum AudioComparison {
           throw PlayerIssue("Cannot verify the prepared audio clip.")
         }
         let id = "c\(turn)_\(clips.count + 1)"
-        if !passage.trackIDs.isEmpty { sources[id] = (passage.trackIDs, passage.evidence) }
+        if !passage.trackIDs.isEmpty { sources[id] = (passage.trackIDs, passage.evidence, passage.origin) }
         clips.append((id, passage.label, passage.display, passage.seconds, !pcm.contains { $0 != 0 }))
         parts.append(["type":"input_text", "text":"\(id) · \(passage.label)"])
         parts.append(part)
@@ -43,9 +43,12 @@ enum AudioComparison {
 
     func inputs(after turns: [Object]) -> [Object] {
       guard !clips.isEmpty else { return turns }
-      let prompt = """
+      var prompt = """
         Listen now. Only this reply has the audio above. Include clip_reports in an existing tool call that supports it, keyed by the clip IDs above. Give one short public observation per clip about what you hear, or say unclear or unavailable if you cannot tell. Judge each new clip independently of older reports. Never infer sound from timing. Save useful findings in your notes. No extra call is needed.
         """
+      if sources.values.contains(where: { $0.origin.isMaster }) {
+        prompt += " For the presented master, mention any audible detail worth repeating or changing in a later mix. Leave uncertain findings open."
+      }
       return turns + [["role":"user", "content":parts + [["type":"input_text", "text":prompt]]]]
     }
 
@@ -89,6 +92,16 @@ enum AudioComparison {
       return reports
     }
 
+    // Only a reply to the actual audio can supply a handoff observation.
+    // Clip IDs are local to this batch. The monitor checks the original UUID.
+    func reportHandoffs(_ blocks: [Object], to monitor: MixMonitor) {
+      let notes = reports(blocks)
+      for clip in clips where !clip.silent {
+        guard case .master(let id?) = sources[clip.id]?.origin else { continue }
+        monitor.reviewed(id,observation:notes[clip.id].map(DJTurn.clean)?.nonempty)
+      }
+    }
+
     // Only use reports attached to the response that received the audio.
     // The Mac supplies IDs and cue positions. No audio enters the notebook.
     func remember(_ blocks: [Object], in memory: MusicMemory) throws {
@@ -99,9 +112,10 @@ enum AudioComparison {
         let detail = source.evidence + " · \(clip.seconds)s"
         let signature = try JSONEncoder().encode(source.ids + [detail])
         let digest = SHA256.hash(data: signature).prefix(12).map { String(format: "%02x", $0) }.joined()
+        let kind = source.origin.isMaster ? "presented" : (source.ids.count == 2 ? "audition" : "recording")
         _ = try memory.save(["key":"DJ clip " + digest, "text":String(text.prefix(480)),
           "track_ids": source.ids, "source":"DJ excerpt · " + detail,
-          "tags":["listening",source.ids.count == 2 ? "audition" : "recording"]], known:Set(source.ids))
+          "tags":["listening",kind]], known:Set(source.ids))
       }
     }
 
@@ -199,6 +213,14 @@ extension AudioComparison {
     let part: Object
     var trackIDs: [String] = []
     var evidence = ""
+    enum Origin {
+      case source, master(UUID?)
+      var isMaster: Bool {
+        if case .master = self { return true }
+        return false
+      }
+    }
+    var origin: Origin = .source
   }
 
   static func listen(_ args: Object, remaining: Int, eligible: (String) -> Song?) throws

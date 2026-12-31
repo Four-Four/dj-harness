@@ -8,6 +8,7 @@ struct PerformanceMoment: Codable {
   let beat: Double?
   let controls: [String]
   var vocalRoutes, strongParts: Int?
+  var signals: [DeckReading]?
 
   init(_ time: Double, _ ids: [String], _ view: DeckMonitor?, _ passage: String?, lead: String? = nil) {
     self.lead = lead
@@ -16,6 +17,8 @@ struct PerformanceMoment: Codable {
     self.passage = passage
     beat = view.map { RegionMap.rounded($0.beat) }
     if let parts = view?.allParts {
+      let readings = parts.filter(\.active).compactMap(\.reading)
+      signals = readings.isEmpty ? nil : readings
       let open = parts.filter { $0.active && ($0.gain ?? 1) >= 0.4 }
       strongParts = open.filter { $0.peak >= 0.12 }.count
       vocalRoutes = open.filter { $0.stem == "vocals" || ($0.stemLevels?.gains.z ?? 0) >= 0.5 }.count
@@ -55,6 +58,8 @@ final class PerformanceLog: @unchecked Sendable {
     var date = Date()
     let file: String
     var version: RadioAnalysisCache.FileVersion?
+    var studio: StudioArchive.Index?
+    var studioError: String?
     var frames = 0
     var points = [PerformanceMoment]()
     var protected = [Range<Int>]()
@@ -103,24 +108,31 @@ final class PerformanceLog: @unchecked Sendable {
   }
   private let lock = NSLock()
   private var show: Show?
+  private var archive: StudioArchive?
   private var destination: URL?
   private var file: URL?
   private static func folder(_ library: URL) -> URL { library.appendingPathExtension("performances") }
 
-  func begin(_ url: URL, library: URL?, root: URL = recordings) {
+  func begin(_ url: URL, library: URL?, root: URL = recordings, multitrack: Bool = false) {
     lock.withLock {
       guard let library, url.deletingLastPathComponent().standardizedFileURL.path == root.standardizedFileURL.path else { return }
       file = url
       destination = Self.folder(library)
-      show = Show(file:url.lastPathComponent)
+      let started = Show(file:url.lastPathComponent)
+      show = started
+      archive = multitrack ? StudioArchive(show:started,root:root) : nil
     }
   }
 
-  func append(_ head: Playhead, frames: Int, passage: String?) {
+  func append(_ head: Playhead, frames: Int, passage: String?, audio: AVAudioPCMBuffer? = nil,
+              taps: DeckCapture? = nil, score: DeckPassage? = nil, moves: [StudioMove] = []) {
     lock.withLock {
       guard let first = show?.frames else { return }
       let t = Double(first)/MixDeck.hz
       let (ids,reserved) = head.presentedSources(frames:frames)
+      if let audio {
+        archive?.submit(audio,taps:taps,head:head,first:first,protected:reserved,score:score,moves:moves)
+      }
       // Record track changes immediately, and sample controls twice per second.
       let last = show?.points.last
       if last?.ids != ids || last?.lead != head.song?.id || last?.passage != passage || t-(last?.time ?? 0) >= 0.48 {
@@ -139,17 +151,18 @@ final class PerformanceLog: @unchecked Sendable {
   }
 
   func finish(success: Bool, wait: Bool = false) {
-    let record = lock.withLock { () -> (Show,URL,URL)? in
-      defer { show = nil; destination = nil; file = nil }
+    let record = lock.withLock { () -> (Show,URL,URL,StudioArchive?)? in
+      defer { show = nil; destination = nil; file = nil; archive = nil }
       guard success, let show, let file, let destination, show.frames > 0 else { return nil }
-      return (show,file,destination)
+      return (show,file,destination,archive)
     }
-    guard let (captured,url,folder) = record else { return }
+    guard let (captured,url,folder,archive) = record else { return }
     let save: @Sendable () -> Void = {
       guard let version = RadioAnalysisCache.FileVersion(url,followLinks:false), let pcm = try? PCMReader(url),
             abs(Double(pcm.length)/pcm.processingFormat.sampleRate-captured.seconds) < 0.02 else { return }
       var copy = captured
       copy.version = version
+      archive?.finish(&copy)
       let path = folder.appendingPathComponent(copy.id.uuidString+".plist")
       RadioAnalysisCache.write(copy,to:path)
       _ = Summary.load(path,show:copy)
@@ -317,7 +330,7 @@ struct PerformanceWindow {
     var row: Object = ["start_seconds":RegionMap.rounded(start),"tracks":ids,
                        "presented":ComparisonMeter.output(pcm),"evidence":"Master before local volume. Control snapshots in percent. Times in master seconds."]
     let changes = moments.enumerated().filter { i,point in
-      i == 0 || moments[i-1].controls != point.controls || moments[i-1].ids != point.ids || moments[i-1].passage != point.passage
+      i == 0 || moments[i-1].controls != point.controls || moments[i-1].ids != point.ids || moments[i-1].passage != point.passage || moments[i-1].lead != point.lead
     }.map(\.element)
     // Keep both sides of a handover when a continuous move fills the report.
     let sampled = changes.count <= 12 ? changes : (0..<12).map { changes[$0*(changes.count-1)/11] }
@@ -363,6 +376,28 @@ private struct ReviewRequest: Decodable {
 extension PassageStudio {
   func performanceReview(_ args: Object, library: Catalog, allowance: Int, takes: [String:TransitionTake]) async throws -> (String,AudioComparison.Passage?) {
     let recent = bank.recent, cache = recordingIndex
+    if let key = args["evidence_id"] {
+      guard let s = key as? String, let id = UUID(uuidString:s),
+            args.keys.allSatisfy({ ["evidence_id","listen"].contains($0) }),
+            args["listen"] == nil || (args["listen"] as? NSNumber).map({ CFGetTypeID($0) == CFBooleanGetTypeID() }) == true else {
+        throw PlayerIssue("Use an evidence ID alone or with listen.")
+      }
+      let hear = args["listen"] as? Bool == true
+      return try await Self.prepare {
+        let actual: PerformanceWindow
+        if let clip = recent.monitor.clip(id) { actual = clip }
+        else if let url = library.memoryURL { actual = try ListenerEvidence.read(id,db:url) }
+        else { throw PlayerIssue("Clip unavailable.") }
+        let n = Int(actual.pcm.frameLength)/48000
+        guard !hear || n <= allowance else { throw PlayerIssue("Insufficient clip allowance.") }
+        var row = try actual.report(reference:nil)
+        row["seconds"] = n
+        let title = "Presented master · \(actual.start)s"
+        let audio = hear ? AudioComparison.Passage(label:title,display:title,seconds:n,
+          part:try AudioComparison.encode(actual.pcm,seconds:n),trackIDs:actual.ids,evidence:title,origin:.master(id)) : nil
+        return (try Director.json(row),audio)
+      }
+    }
     let request = try ReviewRequest.parse(args)
     guard let seconds = request.seconds else {
       if let id = request.recording {
@@ -370,6 +405,7 @@ extension PassageStudio {
         return (try Director.json(timeline),nil)
       }
       var row = recent.reviewBounds
+      row["recent_handoffs"] = recent.monitor.recentHandoffs
       row["master_checks"] = recent.checks(limit:6)
       row["rehearsal_checks"] = recent.verification.recent.map(\.info)
       row["recordings"] = await Task.detached(priority:.utility) {
@@ -410,7 +446,7 @@ extension PassageStudio {
       let row = try actual.report(reference:reference)
       let label = "Presented master \(recording ?? "recent") · \(actual.start)s"
       let clip = hear ? AudioComparison.Passage(label:label,display:label,seconds:seconds,
-        part:try AudioComparison.encode(actual.pcm,seconds:seconds),trackIDs:actual.ids,evidence:label) : nil
+        part:try AudioComparison.encode(actual.pcm,seconds:seconds),trackIDs:actual.ids,evidence:label,origin:.master(nil)) : nil
       return (try Director.json(row),clip)
     }
   }

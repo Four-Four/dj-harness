@@ -108,7 +108,7 @@ struct DJWork: Identifiable, Codable {
 
   private static func label(for title: String) -> String? {
     switch title {
-    case "start_opening": "Opening record"
+    case "start_opening": "Opening track"
     case "list_tracks", "search_library", "browse_library": "Library search"
     case "request_stems": "Stem preparation"
     case "compare_stems": "Comparing stems"
@@ -126,6 +126,8 @@ struct DJWork: Identifiable, Codable {
     case "preview_transition": "Transition check"
     case "audition_transition": "Requested mix audition"
     case "repertoire": "Repertoire"
+    case "reserve_opening": "Preparing the first track"
+    case "set_studio": "Editing a recorded set"
     case "review_performance": "Checking presented audio"
     case "revise_passage": "Revising live mix"
     case "find_passages": "Passage search"
@@ -275,7 +277,7 @@ struct DJWork: Identifiable, Codable {
   func startedOpening(_ song: Song) {
     endOpening(save:true)
     current?.tracks = [song.title + " · " + song.artist]
-    playback("Opening record · " + song.title + " · Planning continues")
+    playback("Opening track · " + song.title + " · Planning continues")
   }
 
   func preparingAudio() {

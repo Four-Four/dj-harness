@@ -35,13 +35,13 @@ struct MixChat: Sendable {
   }
 
   static let brief = """
-    Let the listener in on the set as it unfolds. Share a concrete idea early in the set, then keep the conversation going as the music changes. What did you borrow from an earlier record, what just changed your mind, or what can they listen for now? Name the sound or the record. One conversational sentence in your own voice is usually enough. Choose your moments, vary the angle and respect requests for quiet or more detail.
+    Let the listener in on the set as it unfolds. Share a concrete idea early in the set, then keep the conversation going as the music changes. What did you borrow from an earlier track, what just changed your mind, or what can they listen for now? Name the sound or the track. One conversational sentence in your own voice is usually enough. Choose your moments, vary the angle and respect requests for quiet or more detail.
 
-    This applies during refills and scheduled visits too. records_since_chat counts new records since the last exchange. If it has been quiet, look for a good moment. Use reply.message or choose_tracks.reason for a thought that makes sense now. Separate plans from what has played. Only claim to have heard clips you received. Keep tool reports, routine queue work and research progress in activity. Skip repeated updates and leave space for the listener.
+    This applies during refills and scheduled visits too. records_since_chat counts new tracks since the last exchange. If it has been quiet, look for a good moment. Use reply.message or choose_tracks.reason for a thought that makes sense now. Separate plans from what has played. Only claim to have heard clips you received. Keep tool reports, routine queue work and research progress in activity. Skip repeated updates and leave space for the listener.
     """
 
   static let liveBrief = """
-    During longer turns, use post_chat alongside other tools. Start with your first musical choice as soon as you know it. Answer listener questions promptly while you keep arranging. Talk about a record, a sound you picked out or a risk you are taking. Speak naturally. Skip progress reports and avoid repeating a post in the final answer. Leave room for the music and follow requests for less chat or silence.
+    During longer turns, use post_chat alongside other tools. Start with your first musical choice as soon as you know it. Answer listener questions promptly while you keep arranging. Talk about a track, a sound you picked out or a risk you are taking. Speak naturally. Skip progress reports and avoid repeating a post in the final answer. Leave room for the music and follow requests for less chat or silence.
     """
 
   static let passageBrief = """

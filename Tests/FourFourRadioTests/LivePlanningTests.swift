@@ -201,7 +201,6 @@ struct LivePlanningTests {
       try? FileManager.default.removeItem(at:fixture.root)
     }
     defaults.set(true,forKey:"folderMode")
-    defaults.set(true,forKey:"conservativeMixPoints")
     let songs = try fixture.library()
     let hardware = RouteFixture([RouteFixture.local]), output = hardware.output()
     defer { output.setPlaying(false) }

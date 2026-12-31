@@ -48,7 +48,7 @@ struct MixIntent: Sendable, Equatable {
     ]
     if includingFX { props["fx"] = TransitionFX.schema(loop:false) }
     return ["type": "array", "maxItems": DJTurn.maxTracks + 1,
-      "description": "Optional per-record directions in original track seconds. Enter at or after enter_after. Start mixing OUT after play_through and finish by exit_before. preferred_overlap_bars is for this record's exit. Protect passages from overlap and speech. An ID alone clears its directions.",
+      "description": "Optional per-track directions in original track seconds. Enter at or after enter_after. Start mixing OUT after play_through and finish by exit_before. preferred_overlap_bars is for this track's exit. Protect passages from overlap and speech. An ID alone clears its directions.",
       "items": ["type": "object", "additionalProperties": false, "properties": props, "required": ["id"]] as Object]
   }
 

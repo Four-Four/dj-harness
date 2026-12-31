@@ -6,7 +6,7 @@ import Foundation
 extension DrumPatch {
   static let percussion = Voice.allCases.filter { $0 != .tone && $0 != .bell }
   static var timbreError: PlayerIssue {
-    PlayerIssue("That sound risks a toy-keyboard beep. Remove the lane or use a percussion or instrument cut from a record. Keep synthetic drums rhythmic and unpitched.")
+    PlayerIssue("That sound risks a toy-keyboard beep. Remove the lane or use a percussion or instrument cut from a track. Keep synthetic drums rhythmic and unpitched.")
   }
 
   func checkTimbre(_ frames: [SIMD2<Float>]) throws {

@@ -51,6 +51,9 @@ final class PassagePlayer {
   private typealias Stereo = SIMD2<Float>
   private final class Voice {
     var monitored = true
+    var probe = DeckProbe()
+    var reaction: Reaction?
+    let vocalOnly: Bool
     var drivesKeys = true
     var deck: MixDeck?
     var sequence: SampleSequence?
@@ -83,11 +86,14 @@ final class PassagePlayer {
     var bands = SIMD3<Float>(repeating: 1)
     var sweep: Float = 0
     var fader: Float = 0
+    var vocalGain: Float = 1
 
     init(_ clip: DeckPassage.Clip, beat: Double, first: Bool, last: Bool) throws {
       self.first = first
       self.last = last
       let p = clip.part
+      vocalOnly = p.stem == "vocals"
+      reaction = p.response.map { Reaction($0,period:beat*MixDeck.hz) }
       let names = p.effects
       let echo = names.contains("echo"), reverb = names.contains("reverb")
       channel = p.deck
@@ -103,6 +109,7 @@ final class PassagePlayer {
       end = Int((Double(p.end)*frames).rounded())
       cycle = Double(p.loop_beats ?? 0)*frames
       stems = clip.stemFiles == nil ? nil : try DeckStems(clip,frames:frames)
+      stems?.responseLane = p.response?.lane
       if let sample = clip.sample, let pattern = p.sampler {
         sequence = try SampleSequence(sample,pattern:pattern,start:p.start,end:p.end,beat:beat)
       } else {
@@ -138,6 +145,8 @@ final class PassagePlayer {
     }
 
     func inherit(_ old: Voice) {
+      probe = old.probe
+      if old.reaction?.rule == reaction?.rule { reaction = old.reaction }
       deck = old.deck
       sequence = old.sequence
       eq = old.eq
@@ -170,14 +179,23 @@ final class PassagePlayer {
       if let openings { v.w *= openings.gain(frame,index:&gapIndex) }
       let f = controls.filter, wet = controls.sends
       source = raw
+      let trim = reaction?.tick() ?? 1
       if let stems, let deck {
+        stems.responseGain = trim
+        stems.monitorVocal = frame % 8 == 0
         raw = try stems.mix(raw,frame:frame,cut:deck.lastSplice,loopPosition:loopPosition)
         stemDelay = stems.delay*v.w
         stemRoom = stems.room*v.w
         if capture { stemLevels = stems.levels }
       }
+      if reaction?.rule.lane == nil {
+        v.w *= trim
+        stemDelay *= trim
+        stemRoom *= trim
+      }
       signal = filter.sample(eq.sample(raw,.init(v.x,v.y,v.z)),f,frame:frame)*v.w
       sends = wet
+      if frame % 8 == 0 { vocalGain = v.w*(stems?.levels.gains.z ?? 1) }
       if capture {
         bands = SIMD3(v.x,v.y,v.z)
         sweep = f
@@ -208,6 +226,7 @@ final class PassagePlayer {
   }
 
   let score: DeckPassage
+  private(set) var delayMoves = [StudioMove]()
   var references = [PlaybackReference]()
   // Resolve instrument credits once. A block only gathers the active parts.
   let sourceIDs: [[String]]
@@ -217,6 +236,7 @@ final class PassagePlayer {
   private var busPeak: Float = 0
   private var padPeak: Float = 0
   private let usesKeys: Bool
+  private let responsive: Bool
   private var keys = Array(repeating:Stereo.zero,count:6)
   let total: Int
   private(set) var frame = 0
@@ -273,6 +293,7 @@ final class PassagePlayer {
     let next = revision.replacement
     next.frame = frame
     next.revisionAppliedAt = frame
+    next.delayMoves = delayMoves
     next.leadIndex = leadIndex
     for i in voices.indices {
       if voices[i].start < frame {
@@ -293,6 +314,7 @@ final class PassagePlayer {
     sourceIDs = score.clips.map { $0.sample?.cut.trackIDs ?? [$0.song.id] }
     let scale = score.beat*MixDeck.hz
     total = Int((Double(score.draft.length)*scale).rounded())
+    responsive = score.clips.contains { $0.part.response != nil }
     usesKeys = score.clips.contains { $0.part.duck != nil }
     let shared = score.clips.filter { $0.part.shared == true }
     let config = score.draft.bus
@@ -331,6 +353,7 @@ final class PassagePlayer {
       throw PlayerIssue("The delay will end before this move finishes. Use a shorter ramp.")
     }
     target.shape(change,at:progress)
+    delayMoves.append(StudioMove(frame:frame,change:change))
     return progress
   }
 
@@ -362,6 +385,15 @@ final class PassagePlayer {
     for i in 0..<count {
       var x = Stereo.zero, echo = Stereo.zero, room = Stereo.zero, pads = Stereo.zero
       let time = Double(frame)/scale
+      if responsive && frame % 192 == 0 {
+        for lane in lanes {
+          let v = voices[lane]
+          if let source = v.reaction?.rule.source {
+            let other = lanes.first { voices[$0].channel == source && voices[$0].monitored }
+            v.reaction?.check(v.probe,source:other.map { voices[$0].probe },beat:time)
+          }
+        }
+      }
       if usesKeys {
         for ch in 1...5 { keys[ch] = .zero }
         for lane in lanes {
@@ -376,6 +408,10 @@ final class PassagePlayer {
         if !usesKeys { try v.read(frame,capture:i == 0) }
         let gain = v.sidechain.map { $0.follow(keys[$0.source]) } ?? 1
         let dry = v.finish(frame,beat:time,gain:gain)
+        if frame % 8 == 0 {
+          let vocal = v.vocalOnly ? v.source : v.stems?.vocal
+          v.probe.sample(dry,vocal:vocal,frame:frame,period:scale,vocalGain:v.vocalGain*gain)
+        }
         capture?.add(dry,deck:v.channel,frame:i)
         review?.layers?.add(dry,index:lane,frame:frame)
         if v.shared {
@@ -409,6 +445,7 @@ final class PassagePlayer {
     buffer.frameLength = UInt32(count)
     for lane in lanes {
       let voice = voices[lane]
+      if let review { review.inspect(voice.probe.report(voice.channel,reacting:voice.reaction?.active == true,beat:progress),frame:frame-1) }
       voice.intervalPeak = max(voice.intervalPeak,voice.blockPeak)
       voice.peak = max(voice.peak,voice.blockPeak)
     }
@@ -455,7 +492,8 @@ final class PassagePlayer {
           bands:v.bands,filter:v.sweep,echo:v.sends.x,reverb:v.sends.y,gain:v.fader,peak:state == .playing ? v.blockPeak : 0,
           trigger:v.sidechain?.source,reduction:v.sidechain.map { -20*log10($0.gain) } ?? 0,
           dub:v.dub,shared:v.shared,padIndex:deck == 5 ? i : nil,rate:clip.rate,
-          sample:v.sequence?.display(from:start,through:frame),answering:p.answer?.source)
+          sample:v.sequence?.display(from:start,through:frame),answering:p.answer?.source,
+          reading:v.probe.report(deck,reacting:v.reaction?.active == true,beat:progress))
       }
       var row = channel(activePads.first ?? selected)
       if activePads.count > 1 {

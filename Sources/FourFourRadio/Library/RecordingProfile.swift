@@ -61,7 +61,7 @@ extension Director {
       Return only a JSON array with one object per input, using this shape:
       {"id":"exact input id","character":"one vivid sentence","tags":["dub techno","hazy","chord stabs"],"next":["deep house","weightless"],"basis":"inferred"}
       Use 2–6 reusable, short, lowercase musical tags for mood, scene, instrumentation or groove.
-      Give 1–4 tags that could describe a rewarding NEXT record. Consider a change of era or genre,
+      Give 1–4 tags that could describe a rewarding NEXT track. Consider a change of era or genre,
       a related production idea, or emotional contrast. Ignore key, tempo and ease of mixing.
       Use knowledge of the exact version when reliable (basis "recording"). Otherwise use "inferred",
       qualify uncertain descriptions, and avoid inventing details about an unfamiliar remix.

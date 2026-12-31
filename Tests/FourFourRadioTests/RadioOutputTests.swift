@@ -855,7 +855,6 @@ extension RadioOutputTests {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root); defaults.removePersistentDomain(forName: domain) }
     defaults.set(true, forKey: "folderMode")
-    defaults.set(true, forKey: "conservativeMixPoints")
     let audio = try musicFixture(at: root.appendingPathComponent("tone.wav"))
     let songs = ["a", "b", "c", "broken"].map { id in
       Song(id: id, title: "Record " + id, url: id == "broken" ? root.appendingPathComponent("missing.wav") : audio.url)

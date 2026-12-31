@@ -98,6 +98,7 @@ struct Repertoire {
   }
 
   let folder: URL
+  init(folder: URL) { self.folder = folder }
   init(_ library: Catalog) throws {
     guard let db = library.memoryURL else { throw PlayerIssue("Open a persistent library first.") }
     folder = db.appendingPathExtension("repertoire")
@@ -149,13 +150,14 @@ struct Repertoire {
     }
   }
 
-  func restore(_ entry: Entry, songs: [String:Song]) throws -> [String:RadioSample] {
-    for (id,version) in entry.files {
+  func restore(_ entry: Entry, songs: [String:Song], only: Set<String>? = nil, retain: Set<String> = []) throws -> [String:RadioSample] {
+    let needed = retain.union(entry.cuts.filter { only?.contains($0.key) != false }.flatMap(\.trackIDs))
+    for (id,version) in entry.files where only == nil || needed.contains(id) {
       guard let song = songs[id], let current = RadioAnalysisCache.FileVersion(song.url),
             version.matchesAtSamePath(current) else { throw PlayerIssue("An original recording changed or is missing. Check the saved version.") }
     }
     var pads = [String:RadioSample]()
-    for (i,cut) in entry.cuts.enumerated() {
+    for (i,cut) in entry.cuts.enumerated() where only?.contains(cut.key) != false {
       if cut.isInstrument {
         pads[cut.key] = try RadioSample.instrument(cut,songs:songs)
         continue
@@ -189,8 +191,8 @@ struct Repertoire {
 
 extension PassageStudio {
   func repertoire(_ args: Object, library: Catalog, active: [String:Song], takes: [String:TransitionTake],
-                  nextID: String) async throws -> (Object,TransitionTake?) {
-    let repo = try Repertoire(library)
+                  nextID: String, archive: Repertoire? = nil) async throws -> (Object,TransitionTake?) {
+    let repo = try archive ?? Repertoire(library)
     func text(_ k: String) -> String { String((args[k] as? String ?? "").prefix(600)).trimmingCharacters(in:.whitespacesAndNewlines) }
     switch args["action"] as? String ?? "search" {
     case "search":
@@ -266,6 +268,11 @@ extension PassageStudio {
         return entry
       }
       return (entry.summary,nil)
+    case "inspect":
+      let item = try repo.read(text("item"))
+      var row = item.summary
+      if let draft = item.draft { row["draft"] = try JSONSerialization.jsonObject(with:JSONEncoder().encode(draft)) }
+      return (row,nil)
     case "annotate":
       var entry = try repo.read(text("item"))
       guard ["notes","feedback","adapt"].contains(where:{args[$0] != nil}) else { throw PlayerIssue("Supply notes, feedback or adapt.") }
@@ -277,7 +284,8 @@ extension PassageStudio {
     case "recall":
       let entry = try repo.read(text("item"))
       var songs = [String:Song]()
-      for id in entry.files.keys { songs[id] = active[id] ?? library.byID[id] }
+      let required = Set(entry.files.keys).union(entry.cuts.flatMap(\.trackIDs))
+      for id in required { songs[id] = active[id] ?? library.byID[id] }
       let key = "recall-"+UUID().uuidString.prefix(10)
       let prepared = try await Self.prepare { () -> ([String:RadioSample],DeckPassage?,TransitionTake?) in
         let leads = entry.draft?.parts.filter { $0.lead_beat != nil }.map(\.id) ?? []

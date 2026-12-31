@@ -129,7 +129,7 @@ struct PerformanceToolsTests {
     try writer.start(at:url,rate:48000,onFirstWrite:{},onError:{ _ in Issue.record("Recording failed") })
     for song in [a,a,b,b,b,b] {
       let head = Playhead(song:song,bpm:120)
-      writer.append(buffer) { log.append(head,frames:24000,passage:nil) }
+      writer.append(buffer) { log.append(head,frames:24000,passage:nil,audio:buffer) }
     }
     writer.finishBeforeQuit()
     log.finish(success:true,wait:true)
@@ -152,6 +152,8 @@ struct PerformanceToolsTests {
     let entry = try #require(PerformanceLog.entries(db,root:f.root).first)
     #expect(entry.title == "Session" && entry.available && entry.tracks == 2 && entry.seconds == 3)
     let timeline = try #require(PerformanceLog.load(entry.id,library:db))
+    #expect(timeline.studio == nil && timeline.studioError == nil)
+    #expect(try FileManager.default.contentsOfDirectory(atPath:f.root.path).allSatisfy { !$0.hasSuffix(".djset") })
     #expect(timeline.trackChanges.map(\.time) == [0,1])
     let recovered = try PerformanceLog.read(id,library:db,start:1,seconds:1,root:f.root)
     #expect(f.values(recovered.pcm) == f.values(window.pcm))

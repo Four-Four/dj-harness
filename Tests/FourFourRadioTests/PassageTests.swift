@@ -160,7 +160,8 @@ struct PassageTests {
     let suite = "dj-start-" + UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName:suite))
     defaults.set(true, forKey:"folderMode")
-    defaults.set(true, forKey:"conservativeMixPoints")
+    // An old disabled preference must not hide arrangement tools after an upgrade.
+    defaults.set(false, forKey:"conservativeMixPoints")
     let hardware = RouteFixture([RouteFixture.local])
     let output = hardware.output()
     defer {
@@ -187,6 +188,12 @@ struct PassageTests {
       let input = try #require(body["input"] as? [Object])
       let context = try AstraPayload.station(input)
       #expect(context["is_playing"] as? Bool == false)
+      if calls == 1 {
+        #expect(context["mix_points_enabled"] as? Bool == true)
+        let tools = try #require(body["tools"] as? [Object])
+        let names = Set(tools.compactMap { $0["name"] as? String })
+        #expect(names.isSuperset(of:["compose_passage","sample_bank","groovebox","schedule_passage"]))
+      }
       let name: String
       var args: Object
       if calls == 1 {
@@ -561,7 +568,7 @@ extension PassageTests {
     let result = await output.performance(.arm(run),seek:nil,origin:id)
     #expect(result.hasPrefix("Scheduled"))
     let cancel = await output.performance(.cancel("revision"),seek:nil,origin:id)
-    #expect(cancel == "Cancelled revision")
+    #expect(cancel == "Canceled revision")
     let token = UUID()
     output.seek(to:3,trackID:"a",token:token)
     try await waitFor { state.lastSeek == token }

@@ -32,7 +32,7 @@ struct DJActivityPanel: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 16) {
           if work.usage.replies > 0 { DJUsageBreakdown(usage:work.usage) }
-          if playing && station.mixPoints {
+          if playing {
             Label("\(preparedBars) bars arranged · \(queued) tracks queued",systemImage:"music.note.list")
               .monospacedDigit().foregroundStyle(.secondary)
               .help("Remaining bars in linked deck arrangements. Free play between them is excluded.")

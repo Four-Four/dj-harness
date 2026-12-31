@@ -10,11 +10,13 @@ struct MixReading: Sendable {
   let splitBeats: Int
   let driftMS: Int?
   var cues: [String]
+  var clipID: UUID?
 
   var summary: Object {
     var row: Object = ["at_s":RegionMap.rounded(start),"rms_db":RegionMap.rounded(level),
                        "low_db":RegionMap.rounded(bass), "checks":cues]
     row["passage"] = passage
+    row["evidence_id"] = clipID?.uuidString
     row["timing_trend_ms"] = driftMS
     if splitBeats > 0 { row["close_attacks"] = splitBeats }
     return row
@@ -54,6 +56,19 @@ struct MixReading: Sendable {
     // words in a vocal stem, or that all open parts are making sound.
     if window.moments.filter({ ($0.vocalRoutes ?? 0) > 1 }).count >= 3 { cues.append("multiple open vocal routes") }
     if window.moments.filter({ ($0.strongParts ?? 0) >= 4 }).count >= 3 { cues.append("four or more prominent parts") }
+    let signals = window.moments.compactMap(\.signals)
+    if signals.filter({ $0.filter { ($0.vocal ?? -100) > -36 }.count >= 2 }).count >= 2 {
+      cues.append("overlapping vocal stem energy")
+    }
+    for (band,path) in [("low",\DeckReading.low),("mid",\DeckReading.mid),("high",\DeckReading.high)] {
+      // Avoid treating several pads on channel 5 as competing decks.
+      var loud = 0
+      for span in signals {
+        let present = span.filter { $0[keyPath:path] > -22 }.map(\.deck)
+        if Set(present).count > 1 { loud += 1 }
+      }
+      if loud >= 3 { cues.append("sustained \(band) energy on multiple decks") }
+    }
     let names = Set(window.moments.compactMap(\.passage))
     return Self(start:window.start,tracks:window.ids,passage:names.count == 1 ? names.first : nil,
                 level:db,bass:lowDB,splitBeats:times.split,driftMS:times.drift,cues:cues)
@@ -121,7 +136,94 @@ final class MixMonitor: @unchecked Sendable {
   private let lock = NSLock()
   private var generation = 0, pending = false
   private var readings = [MixReading]()
-  func reset() { lock.withLock { generation &+= 1; readings.removeAll() } }
+  private var windows = [(UUID,PerformanceWindow)]()
+
+  // Keep the same four seconds the monitor already measured. Frequent level
+  // warnings can evict a good musical example long before the next DJ turn.
+  private struct Handoff {
+    let id: UUID
+    let window: PerformanceWindow
+    let from, to: String
+    let switchTime: Double
+    let checks: [String]
+    var offered = false
+    var observation: String?
+
+    var info: Object {
+      var row: Object = ["evidence_id":id.uuidString, "from":from, "to":to,
+                         "at_s":window.start, "switch_s":switchTime, "seconds":4]
+      if !checks.isEmpty { row["checks"] = checks }
+      row["observation"] = observation
+      return row
+    }
+  }
+  private var handoffs = [Handoff]()
+
+  var recentHandoffs: [Object] { lock.withLock { handoffs.map(\.info) } }
+
+  func offerLatest() -> Object? {
+    lock.withLock {
+      guard let last = handoffs.indices.last, !handoffs[last].offered else { return nil }
+      handoffs[last].offered = true
+      return handoffs[last].info
+    }
+  }
+
+  func reviewed(_ id: UUID, observation: String?) {
+    lock.withLock {
+      guard let index = handoffs.firstIndex(where:{ $0.id == id }) else { return }
+      handoffs[index].offered = true
+      if let observation { handoffs[index].observation = String(observation.prefix(240)) }
+    }
+  }
+
+  var observations: [Object] {
+    lock.withLock {
+      Array(handoffs.compactMap { h -> Object? in
+        guard let text = h.observation else { return nil }
+        return ["from":h.from, "to":h.to, "observation":text]
+      }.suffix(2))
+    }
+  }
+
+  func clip(_ id: UUID) -> PerformanceWindow? {
+    lock.withLock { handoffs.first { $0.id == id }?.window ?? windows.first { $0.0 == id }?.1 }
+  }
+  func reset() {
+    lock.withLock {
+      generation &+= 1
+      readings.removeAll()
+      windows.removeAll()
+      handoffs.removeAll()
+    }
+  }
+
+  // Called under lock on the utility queue. Four-second windows overlap by
+  // two seconds. Choose the middle two so we get both sides exactly once.
+  private func retain(_ sample: PerformanceWindow, reading: inout MixReading) {
+    let change = zip(sample.moments,sample.moments.dropFirst()).first { a,b in
+      a.lead != b.lead && (1..<3).contains(b.time-sample.start)
+    }
+    guard change != nil || !reading.cues.isEmpty else { return }
+    let id = UUID()
+    reading.clipID = id
+    if let (a,b) = change, let from = a.lead, let to = b.lead {
+      handoffs.append(Handoff(id:id,window:sample,from:from,to:to,switchTime:b.time,checks:reading.cues))
+      if handoffs.count > 3 { retire(handoffs.removeFirst().id) }
+    }
+    if !reading.cues.isEmpty {
+      windows.append((id,sample))
+      if windows.count > 8 { retire(windows.removeFirst().0) }
+    }
+  }
+
+  // A warning and a handoff can share one buffer. Retire its ID only once
+  // both caches have released it, without doing work on every UI refresh.
+  private func retire(_ id: UUID) {
+    guard !windows.contains(where:{ $0.0 == id }), !handoffs.contains(where:{ $0.id == id }),
+          let i = readings.firstIndex(where:{ $0.clipID == id }) else { return }
+    readings[i].clipID = nil
+  }
 
   func submit(end: Int, bpm: Double, mix: RecentMix) {
     let job = lock.withLock { () -> (Int, MixReading?)? in
@@ -136,7 +238,8 @@ final class MixMonitor: @unchecked Sendable {
       self.lock.withLock {
         self.pending = false
         guard self.generation == token else { return }
-        if let value {
+        if var value {
+          if let sample { self.retain(sample,reading:&value) }
           self.readings.append(value)
           if self.readings.count > 32 { self.readings.removeFirst() }
         } else { self.readings.removeAll() }
@@ -148,9 +251,18 @@ final class MixMonitor: @unchecked Sendable {
   func evidence(from: String, to: String, end: Double) -> String? {
     let rows = recent.filter { end-$0.start <= 12 && $0.start+4 <= end &&
       $0.tracks.contains(from) && $0.tracks.contains(to) }
-    guard let last = rows.last else { return nil }
-    var facts = last.summary
-    facts["checks"] = Array(Set(rows.flatMap(\.cues))).sorted()
+    return Self.evidence(rows)
+  }
+  static func evidence(_ rows: [MixReading]) -> String? {
+    let flagged = rows.filter { !$0.cues.isEmpty }
+    guard let selected = flagged.last ?? rows.last else { return nil }
+    var facts = selected.summary
+    // Do not assign a warning to the last (often clean) block or save an
+    // ephemeral clip ID in permanent memory.
+    facts.removeValue(forKey:"evidence_id")
+    if flagged.count > 1 {
+      facts["other_windows"] = flagged.dropLast().map { $0.summary.filter { $0.key != "evidence_id" } }
+    }
     return try? Director.json(facts)
   }
 }

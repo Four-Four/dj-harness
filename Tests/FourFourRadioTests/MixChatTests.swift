@@ -74,7 +74,6 @@ extension PassageTests {
     }
     let station = Station(defaults:prefs,output:output,directorFactory:{ director })
     station.catalog = Catalog(Array(songs.values))
-    station.mixPoints = true
     station.researchBudget.stop()
     station.send("Play a layered house set.")
     try await waitFor { !station.working }

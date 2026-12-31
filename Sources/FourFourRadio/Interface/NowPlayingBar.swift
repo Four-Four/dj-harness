@@ -19,7 +19,7 @@ struct NowPlayingBar: View {
     let status = station.audio.mixPoints
     if case .bounded = status, let label = status.label(at: head.position) { return label }
     if song.handover != .automatic { return song.handover == .cut ? "Cut" : "Fade" }
-    if station.mixPoints, let label = status.label(at: head.position, compact: compact) {
+    if let label = status.label(at: head.position, compact: compact) {
       if case let .ready(_, _, bars) = status { return "\(bars) bars · " + label }
       return label
     }

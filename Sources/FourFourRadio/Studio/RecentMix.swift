@@ -10,6 +10,7 @@ final class RecentMix: @unchecked Sendable {
     var capture: DeckCapture?
     let afterBreak: Bool
     let ids: [String]
+    let lead: String
     let decks: DeckMonitor?
     let passage: String?
     let protected: Bool
@@ -41,6 +42,7 @@ final class RecentMix: @unchecked Sendable {
   func interrupt() {
     lock.withLock {
       continuousFrom = frame
+      monitor.reset()
       pendingPair = nil
       lastSpan = nil
     }
@@ -103,7 +105,7 @@ final class RecentMix: @unchecked Sendable {
       // for five stereo channels and the shared return at 4096 frames.
       if count >= 256 { ring[(first+count-256)%ring.count]?.capture = nil }
       let taps = reserved || capture?.frames != Int(pcm.frameLength) ? nil : capture
-      let entry = Block(audio:pcm,capture:taps,afterBreak:frame == continuousFrom,ids:ids,decks:head.decks,passage:score?.name,protected:reserved,first:frame,start:beat,end:next)
+      let entry = Block(audio:pcm,capture:taps,afterBreak:frame == continuousFrom,ids:ids,lead:song.id,decks:head.decks,passage:score?.name,protected:reserved,first:frame,start:beat,end:next)
       ring[(first+count)%ring.count] = entry
       count += 1
       beat = next
@@ -221,8 +223,8 @@ final class RecentMix: @unchecked Sendable {
       let n = min(Int(b.audio.frameLength)-i,length-offset)
       for c in 0...1 { dst[c].advanced(by:offset).update(from:src[c].advanced(by:i),count:n) }
       let time = Double(lo+offset)/MixDeck.hz
-      if moments.isEmpty || time-moments.last!.time >= 0.45 || moments.last?.ids != b.ids || moments.last?.passage != b.passage {
-        moments.append(PerformanceMoment(time,b.ids,b.decks,b.passage))
+      if moments.isEmpty || time-moments.last!.time >= 0.45 || moments.last?.ids != b.ids || moments.last?.passage != b.passage || moments.last?.lead != b.lead {
+        moments.append(PerformanceMoment(time,b.ids,b.decks,b.passage,lead:b.lead))
       }
     }
     return PerformanceWindow(pcm:result,start:Double(lo)/MixDeck.hz,ids:ids.sorted(),moments:moments)

@@ -38,13 +38,45 @@ extension SelectionSession {
   /// Nil indicates a web capability refusal. Continue locally and never
   /// expose an undelivered audio take to a subsequent playback decision.
   func exchange(_ policy: Round, fixedTools: [Object]?, audioEnabled: Bool) async throws -> ModelReply? {
+    // Suspend just the provider exchange. Dispatch and its side effects have
+    // already finished for preceding rounds and must never run twice.
+    var retry = false
+    while true {
+      let hadAudio = !pendingClips.isEmpty
+      do {
+        return try await attempt(policy, fixedTools: fixedTools, audioEnabled: audioEnabled, retry: retry)
+      } catch {
+        try Task.checkCancellation()
+        guard let connection = dj?.connection, LibraryExploration.canRetry(error) else { throw error }
+        let offline = !retry && (error as? URLError)?.code == .notConnectedToInternet
+        await director.transcript?(.init(policy.number, RadioIdentity.title, "Connection interrupted",
+          offline ? "Waiting for the network." : "Waiting for Reconnect."))
+        try await connection.wait(offline: offline)
+        try await limits.authorize()
+        try Task.checkCancellation()
+        // Lost responses are ambiguous. The provider may have charged for
+        // the audio. Only a confirmed response makes a take available.
+        if hadAudio {
+          auditions = delivered
+          _ = research?.takeClips()
+          turns.append(["role":"user", "content":"Audio delivery was interrupted. Do not claim you heard those clips. Request fresh audio if needed. \(clipBudget) seconds left."])
+        }
+        if !retry && !resumingServerTurn && (opened || dj?.playing == true) {
+          turns.append(["role":"user", "content":"The connection was interrupted while the set was running. Check deck_status before making time-sensitive changes."])
+        }
+        retry = true
+      }
+    }
+  }
+
+  private func attempt(_ policy: Round, fixedTools: [Object]?, audioEnabled: Bool, retry: Bool) async throws -> ModelReply? {
     let round = policy.number, allowed = policy.allowed, finish = policy.finish
     let includeWeb = webAvailable && allowed == nil
     var sessionTools = fixedTools ?? director.tools(allowed: allowed, includeWeb: includeWeb,
       hasMemory: memory != nil, playbackAudio: clipBudget > 0, mixPoints: mixPoints, dj: dj, listener: listenerTurn,
       hasAuditions: !auditions.isEmpty)
     if director.usesAstraCache && !webAvailable { sessionTools.removeAll { $0["type"] as? String == "web_search" } }
-    if finish && !resumingServerTurn {
+    if finish && !resumingServerTurn && !retry {
       turns.append([
         "role": "user",
         "content":
@@ -119,6 +151,9 @@ extension SelectionSession {
     research?.receivedReply()
     let blocks = object[director.provider == .openAI ? "output" : "content"] as? [Object] ?? []
     if director.provider == .openAI {
+      if let dj, review == nil, batch.seconds > 0 {
+        batch.reportHandoffs(blocks,to:dj.sampleBank.recent.monitor)
+      }
       if dj != nil, batch.seconds > 0, let memory {
         do { try batch.remember(blocks, in: memory); noteCount = max(1, noteCount) }
         catch { memoryIssue = error.localizedDescription }

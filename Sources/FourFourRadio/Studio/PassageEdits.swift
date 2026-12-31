@@ -14,6 +14,8 @@ extension PassageDraft {
     let stem_moves: [StemMove]?
     let remove_duck, remove_answer: Bool?
     let answer: PhraseAnswer?
+    let response: LocalResponse?
+    let remove_response: Bool?
     let transpose: Int?
     let sample_key: String?
   }
@@ -26,6 +28,8 @@ extension PassageDraft {
                     "feedback":TransitionFX.regen,"feedback_filter":TransitionFX.sweep] as Object]
     var fields: Object = ["part":integer,"start":integer,"end":integer,"lead_beat":integer,"loop_beats":integer,
       "cue_seconds":number,"advance_ms":number,"remove_move":number,"move":move]
+    fields["response"] = LocalResponse.schema
+    fields["remove_response"] = ["type":"boolean"]
     fields["answer"] = PhraseAnswer.schema
     fields["remove_answer"] = ["type":"boolean"]
     fields["transpose"] = ["type":"integer","minimum":-12,"maximum":12,"description":"Shift a sampler part by semitones while retaining hit lengths."] as Object
@@ -56,7 +60,7 @@ extension PassageDraft {
   }
 
   func edited(_ rows: [Object], substitutions: [String:RadioSampleBank.Cut] = [:]) throws -> Self {
-    let fields: Set<String> = ["part","start","end","lead_beat","loop_beats","cue_seconds","advance_ms","remove_move","move","echo_beats","feedback","decay_seconds","duck","remove_duck","stem_moves","answer","remove_answer","transpose","sample_key"]
+    let fields: Set<String> = ["part","start","end","lead_beat","loop_beats","cue_seconds","advance_ms","remove_move","move","echo_beats","feedback","decay_seconds","duck","remove_duck","stem_moves","answer","remove_answer","transpose","sample_key","response","remove_response"]
     let controls: Set<String> = ["beat","gain","low","mid","high","filter","echo","reverb","feedback","feedback_filter"]
     guard !rows.isEmpty, rows.allSatisfy({ row in
       guard row.count > 1, fields.isSuperset(of:row.keys), !row.values.contains(where: { $0 is NSNull }) else { return false }
@@ -80,6 +84,8 @@ extension PassageDraft {
       guard (1...parts.count).contains(edit.part) else { throw PlayerIssue("Unknown part number in the base score.") }
       let i = edit.part - 1
       var p = copy.parts[i]
+      if edit.remove_response == true { p.response = nil }
+      else if let rule = edit.response { p.response = rule }
       if let v = edit.start { p.start = v }
       if let v = edit.end { p.end = v }
       if let v = edit.lead_beat { p.lead_beat = v }

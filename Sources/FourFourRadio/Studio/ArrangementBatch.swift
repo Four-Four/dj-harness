@@ -13,7 +13,7 @@ extension Director {
       ["sections":["type":"array","minItems":1,"maxItems":4,"items":section] as Object,
        "schedule":["type":"boolean"],
        "append_ids":["type":"array","items":["type":"string"],"maxItems":DJTurn.maxTracks,
-        "description":"With schedule:true, optionally extend a playing queue. Link from its last record into these new eligible leads, in order. Omit existing IDs."] as Object],["sections"])
+        "description":"With schedule:true, optionally extend a playing queue. Link from its last track into these new eligible leads, in order. Omit existing IDs."] as Object],["sections"])
   }
 }
 
@@ -35,7 +35,7 @@ extension PassageStudio {
     var anchors = Set<String>()
     for score in scores {
       guard anchors.insert(score.first.song.id).inserted else {
-        throw PlayerIssue("Use different starting records. Combine consecutive actions on one lead in the same section.")
+        throw PlayerIssue("Use different starting tracks. Combine consecutive actions on one lead in the same section.")
       }
       if let previous {
         guard previous.continuation.id == score.first.song.id else {

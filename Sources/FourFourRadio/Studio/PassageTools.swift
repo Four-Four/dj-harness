@@ -14,19 +14,20 @@ extension DeckPassage {
   }
 
   static let brief = """
-    You can also play four independent decks plus a dedicated polyphonic sampler (channel 5) on one beat clock. Decide what should stay audible as the lead changes. You might bring in a fragment of the next record early, let the old vocal answer it, or carry a rhythm across several records. If a drum loop has the kick you want, you can lower the main record’s low, let the drum layer carry the bass for a phrase, then hand it back using moves[].low. That is a musical option. Choose the timing and density yourself. An ordinary pair or a solo passage is fine when it serves the music.
+    You can also play four independent decks plus a dedicated polyphonic sampler (channel 5) on one beat clock. Decide what should stay audible as the lead changes. You might bring in a fragment of the next track early, let the old vocal answer it, or carry a rhythm across several tracks. If a drum loop has the kick you want, you can lower the main track’s low, let the drum layer carry the bass for a phrase, then hand it back using moves[].low. That is a musical option. Choose the timing and density yourself. An ordinary pair or a solo passage is fine when it serves the music.
 
     On a recalled draft or based_on, edits:[{"part":2,"sample_key":"PAD","transpose":2}] can swap a sampler sound and shift its notes while preserving the part's timing, EQ and sends. Use either field independently.
-    On a non-lead part, answer:{"source":1,"min_beats":1,"floor":0.1} opens its fader in sustained gaps of deck 1's isolated stem or, for a full record, its cached vocal stem. Choose a single source part that spans the answer, up to 128 source beats. This reads the stem before fader and effects. Check first_gaps_beats and rehearse as needed. Use duck for a continuous level response.
-    compose_passage builds a score without touching playback. For a solo effect you can use just one lead part. Each part (including a stem or loop) can automate filter, echo and reverb in moves at passage beat numbers, including fractional beats. Set echo_beats, feedback and decay_seconds on the part. For shared returns set shared:true on contributors, automate their echo/reverb sends, and control the common delay and room in bus. These tails can outlive any part until passage end. With duck on a target part, source is the actual channel number (1–5). For call and response, try ducking an answer from a vocal stem with band full, or let channel 5 trigger gentle kick ducking. You can rehearse and edit individual moves when listening is available. Its first lead is the live or a future record at cue_seconds. Beat 0 starts there. Parts can start and stop anywhere in the passage. Only lead_beat changes the track shown and continued in the queue. A repeated ID, sample, loop or cached stem can play underneath without taking a queue slot. The last lead continues from where you leave it. Queue the lead IDs in order. Respect protected passages. Use next_start to chain arrangements. In compose_passage it describes the last lead of that draft. In deck_status it follows the live and scheduled chain. For that id, earliest_cue_seconds and earliest_downbeat_seconds are the first usable beat and bar in the source after release and tempo recovery. Choose either or a later phrase. Allow preparation time on a moving lead. Refresh deck_status if needed.
+    On a non-lead part, answer:{"source":1,"min_beats":1,"floor":0.1} opens its fader in sustained gaps of deck 1's isolated stem or, for a full track, its cached vocal stem. Choose a single source part that spans the answer, up to 128 source beats. This reads the stem before fader and effects. Check first_gaps_beats and rehearse as needed. Use duck for a continuous level response.
+    compose_passage builds a score without touching playback. For a solo effect you can use just one lead part. Each part (including a stem or loop) can automate filter, echo and reverb in moves at passage beat numbers, including fractional beats. Set echo_beats, feedback and decay_seconds on the part. For shared returns set shared:true on contributors, automate their echo/reverb sends, and control the common delay and room in bus. These tails can outlive any part until passage end. With duck on a target part, source is the actual channel number (1–5). For call and response, try ducking an answer from a vocal stem with band full, or let channel 5 trigger gentle kick ducking. You can rehearse and edit individual moves when listening is available. Its first lead is the live or a future track at cue_seconds. Beat 0 starts there. Parts can start and stop anywhere in the passage. Only lead_beat changes the track shown and continued in the queue. A repeated ID, sample, loop or cached stem can play underneath without taking a queue slot. The last lead continues from where you leave it. Queue the lead IDs in order. Respect protected passages. Use next_start to chain arrangements. In compose_passage it describes the last lead of that draft. In deck_status it follows the live and scheduled chain. For that id, earliest_cue_seconds and earliest_downbeat_seconds are the first usable beat and bar in the source after release and tempo recovery. Choose either or a later phrase. Allow preparation time on a moving lead. Refresh deck_status if needed.
 
     window_check automatically re-renders the most recent cached full-mix check on a based_on revision, including effect tails. It measures only that excerpt locally. Choose a different beat or listen again if the edits warrant it.
     possible_gaps flags two or more beats with no open source or sampler hit, before effect tails. Check unintended gaps. Intentional rests are fine.
+    Optional response on a part reacts locally to another deck without waiting for you. For example on outgoing drums use response:{"condition":"kick_conflict","source":2,"gain":0,"hold_beats":8,"ramp_beats":1}. For drift use threshold in ms/beat. For vocal_overlap use isolated vocals or stem_moves on both, lane:vocals on a multi-stem target. For energy_drop you can preplace an extra loop with normal_gain:0, gain:1 and a hold in beats. Compare rehearsals with and without the rule. Use your judgment. Low attacks can be bass notes and vocal stems can contain bleed.
     tuning_checks flag larger pitch and timing changes, including inside patterns. layer_checks suggest beats to inspect from faders and source types alone. A gated pad may rest there. Check the busiest sustained section as well as the switch. check_handoff and rehearse_passage accept solo_parts or mute_parts (1-based part numbers, including individual pads). Compare the same beat with and without a suspect part. The local midrange report measures overlap before shared returns, not musical compatibility. On a draft use remove_parts to drop just the competing layers.
     handoff_checks flag possible competing drum parts from the score. Percentages are settings. Omitted EQ bands are 100%, omitted filter is 0. Only the listed source → target routes apply at that beat. Check the actual switch with check_handoff (local, no audio upload) or a rehearsal covering both sides. rendered_attacks measures abrupt rises after processing. Other instruments can register too. Use it to locate suspect beats, never as proof of a clean mix or a double kick.
 
-    For a short demo or live remix, plan what happens inside each record as well as at handovers. Decide where activity or space belongs. Build several minutes ahead when useful. arrange_set prepares up to four linked sections in one call. Use join:"bar" or "beat" to set a new section's initial cue automatically. With schedule:true it arms the whole batch on an existing queue. To extend it without ending the turn, link through its last lead and include append_ids for the new leads. Otherwise use its IDs with start_opening, choose_tracks or reply. Rehearse any draft by ID. A later turn can read a pending passage with compose_passage(based_on, full:true), edit and schedule a replacement, or cancel it. Use revise_passage for a running one.
-    deck_status.coverage measures remaining arranged bars in the reachable chain, excludes free play, and gives continuous_bars until the first break and first_gap_bars for its size. Scores can contain solo time. A queue of records alone contributes zero. If ongoing arranging is useful, request plan_ahead_bars on reply or choose_tracks (e.g. 64). The player checks back as that reserve runs low, subject to permission and budget. Turn it off with 0 for a planned ending. Check deck_status after lead changes. Adapt to live feedback without discarding good material.
+    For a short demo or live remix, plan what happens inside each track as well as at handovers. Decide where activity or space belongs. Build several minutes ahead when useful. arrange_set prepares up to four linked sections in one call. Use join:"bar" or "beat" to set a new section's initial cue automatically. With schedule:true it arms the whole batch on an existing queue. To extend it without ending the turn, link through its last lead and include append_ids for the new leads. Otherwise use its IDs with start_opening, choose_tracks or reply. Rehearse any draft by ID. A later turn can read a pending passage with compose_passage(based_on, full:true), edit and schedule a replacement, or cancel it. Use revise_passage for a running one.
+    deck_status.coverage measures remaining arranged bars in the reachable chain, excludes free play, and gives continuous_bars until the first break and first_gap_bars for its size. Scores can contain solo time. A queue of tracks alone contributes zero. If ongoing arranging is useful, request plan_ahead_bars on reply or choose_tracks (e.g. 64). The player checks back as that reserve runs low, subject to permission and budget. Turn it off with 0 for a planned ending. Check deck_status after lead changes. Adapt to live feedback without discarding good material.
     For an existing queue, schedule_passage as soon as ready, before further research. For new leads, include use_passages with choose_tracks. Drafts expire after the turn. Use compose_passage save_as to keep a named arrangement in this chat, even without scheduling. You can rehearse any known anchor independently of the live queue. Later recall by name with full:true or replace decks (including the lead) and recheck the timing. Only schedule if it now fits. A proposed or scheduled mix may be superseded. Use the player's playback receipts for claims about what actually played. If a cue passes, revise it or leave playback alone.
     """
   static let use: Object = ["type":"array","items":["type":"string"],"maxItems":4,
@@ -40,10 +41,10 @@ extension DeckPassage {
                     "filter":TransitionFX.sweep,"echo":unit,"reverb":unit,"feedback":TransitionFX.regen,
                     "feedback_filter":TransitionFX.sweep] as Object]
     var fields: Object = [
-        "deck":["type":"integer","minimum":1,"maximum":5,"description":"1–4 records, stems or loops. 5 sampler only."] as Object,
+        "deck":["type":"integer","minimum":1,"maximum":5,"description":"1–4 tracks, stems or loops. 5 sampler only."] as Object,
         "id":["type":"string"], "start":beat, "end":beat,
         "cue_seconds":["type":"number","minimum":0,"description":"In the original recording, snapped to nearest beat when synced."] as Object,
-        "lead_beat":["type":"integer","minimum":0,"description":"Optional queue lead change. Synced full records only, once per ID. First lead starts at 0. Keep each through the next lead and last through the end."] as Object,
+        "lead_beat":["type":"integer","minimum":0,"description":"Optional queue lead change. Synced full tracks only, once per ID. First lead starts at 0. Keep each through the next lead and last through the end."] as Object,
         "loop_beats":["type":"integer","minimum":1,"maximum":64] as Object,
         "stem":["type":"string","enum":StemSet.parts] as Object, "stem_set":["type":"string"],
         "sync":["type":"boolean","description":"Default true. Pitch locked within ±6%. False plays a texture at native speed and exact cue."],
@@ -51,6 +52,7 @@ extension DeckPassage {
         "moves":["type":"array","maxItems":32,"items":move,
           "description":"Smooth fader, EQ, filter, echo and reverb moves in increasing passage beats. Unspecified controls hold. Defaults gain 1 for leads or 0.35 otherwise, EQ 1, filter 0. Negative low-pass, positive high-pass. Set a move at start for initial values. Return final lead to full and dry."] as Object
       ]
+    fields["response"] = LocalResponse.schema
     fields["stem_moves"] = StemMove.schema
     fields["duck"] = Duck.schema(pair:false)
     fields["answer"] = PhraseAnswer.schema
@@ -61,7 +63,7 @@ extension DeckPassage {
                         "description":"Include id and cue_seconds for a recording, or sampler for a saved cut.",
                         "properties":fields]
     return ["type":"array","minItems":0,"maxItems":24,"items":part,
-      "description":"Use 1–24 parts for a new score. Parts use [start,end) in beats from 0. One part per record deck at a time. Channel 5 supports four concurrent sample parts. Up to 6 minutes, 120 seconds of loop material before repeats."]
+      "description":"Use 1–24 parts for a new score. Parts use [start,end) in beats from 0. One part per deck at a time. Channel 5 supports four concurrent sample parts. Up to 6 minutes, 120 seconds of loop material before repeats."]
   }
 }
 
@@ -84,6 +86,7 @@ extension Director {
       layerSourcesTool,
       tool("compose_passage","Prepare parts with resolved cues. Revise based_on with edits by part (1-based position in that draft). move merges controls at beat or inserts. remove_move deletes by beat. Set duck on the target part to replace its route or remove_duck:true to clear it. Or send replacement parts by deck and optional remove_decks. Use remove_parts on non-leads or replace_part with one replacement sampler to leave other pads intact. Revisions return changed parts and next_start. full returns all timing and controls. based_on + full alone reads the draft.",
            ["parts":DeckPassage.partsSchema,"bus":SharedFX.schema,
+            "technique":id,"bindings":TechniqueBinding.schema,"if_stems_missing":id,
             "save_as":["type":"string","maxLength":48,"description":"Keep a copy under this name. Replaces the same name. Latest 16 in this chat."] as Object,
             "recall":["type":"string","description":"Use a saved arrangement as base instead of based_on. May supply replacement parts or edits."],
             "remove_parts":PartMonitor.schema,"replace_part":["type":"integer","minimum":1,"maximum":24] as Object,
@@ -94,10 +97,11 @@ extension Director {
     var review: Object = ["seconds":["type":"integer","minimum":1,"maximum":12] as Object,
       "recording":string,"start_seconds":number,"offset":["type":"integer"],
       "passage":string,"beat":number,"audition_id":string,"offset_seconds":number]
+    review["evidence_id"] = ["type":"string","description":"UUID from recent_handoffs, master_checks or listener feedback. Use alone or with listen."]
     if audio { review["listen"] = ["type":"boolean"] }
-    tools.append(tool("review_performance","No arguments lists recent master bounds and 10 recordings per offset. Supply seconds for actual presented audio, ending now or at start_seconds + seconds. Recording ID alone lists track changes and times. Add seconds and start_seconds to review that recording. Compare with a passage at beat or audition_id at offset_seconds. For the last played passage, specifying beat without a start time aligns recent audio to that beat. Local measurements by default.",review,[]))
+    tools.append(tool("review_performance","No arguments lists recent handoffs, master bounds and 10 recordings per offset. Supply seconds for actual presented audio, ending now or at start_seconds + seconds. Recording ID alone lists track changes and times. Add seconds and start_seconds to review that recording. Compare with a passage at beat or audition_id at offset_seconds. For the last played passage, specifying beat without a start time aligns recent audio to that beat. Local measurements by default.",review,[]))
     tools.append(tool("repertoire","Persistent per library, across models and chats. Search query with optional offset. Save name + passage, audition_id or sample key. With key, groove_only:true saves reusable rhythm without audio. Include bpm for cuts in seconds. Pass the resulting item straight to a groovebox lane. Recall by item to prepare a fresh draft, pair or pad. Annotate replaces supplied notes, feedback or adapt fields.",
-      ["action":["type":"string","enum":["search","save","recall","annotate"]] as Object,
+      ["action":["type":"string","enum":["search","save","recall","annotate","inspect"]] as Object,
        "query":string,"offset":["type":"integer"],"item":string,"name":string,"passage":string,
        "audition_id":string,"key":string,"bpm":number,"groove_only":["type":"boolean"],"band":GrooveBand.schema,"notes":string,"feedback":string,"adapt":string],[]))
     if audio {
@@ -175,6 +179,12 @@ final class PassageStudio {
   }
 
   func compose(_ args: Object, library: Catalog, active: [String:Song], known: (String)->Bool) async throws -> DeckPassage {
+    if let item = args["technique"] as? String {
+      guard args.keys.allSatisfy({ ["technique","bindings","full"].contains($0) }) else {
+        throw PlayerIssue("Bind first, then edit the resulting draft.")
+      }
+      return try await adapt(item,bindings:args["bindings"],library:library,active:active,known:known)
+    }
     let input = args["parts"] as? [Object] ?? []
     guard (args["parts"] == nil || args["parts"] is [Object]), input.count <= 24 else { throw PlayerIssue("Supply valid parts.") }
     let rows = try await sampleRows(input,library:library,active:active)
@@ -271,6 +281,18 @@ final class PassageStudio {
         if let sample = clip.sample { samples[sample.cut.key] = sample }
       }
     }
+    if let choice = args["if_stems_missing"] {
+      try draft.validate()
+      guard let id = choice as? String, let backup = drafts[id],
+            backup.order == draft.leads.map({ draft.parts[$0].id }) else {
+        throw PlayerIssue("Choose a prepared fallback with the same lead order.")
+      }
+      if try await Self.prepare({ try draft.missingStems(songs) }) {
+        var fallback = backup
+        fallback.fallbackFor = key
+        return fallback
+      }
+    }
     var plan = try await Self.prepare { try DeckPassage.resolve(key,draft,songs:songs,samples:samples) }
     plan.chatCues = chat.cues(args["chat_cues"],beats:draft.length)
     try Task.checkCancellation()
@@ -289,7 +311,7 @@ final class PassageStudio {
     guard let names = raw as? [String], names.count <= 4 else { throw PlayerIssue("Choose up to four passage IDs.") }
     let plans = names.compactMap { drafts[$0] }
     guard plans.count == names.count, Set(plans.map { $0.first.song.id }).count == names.count else {
-      throw PlayerIssue("Use prepared passages with different starting records.")
+      throw PlayerIssue("Use prepared passages with different starting tracks.")
     }
     return plans
   }
@@ -374,6 +396,7 @@ extension PassageStudio {
         score = try await compose(args,library:library,active:active,known:known)
       }
       var details = try score.report(basedOn:base,full:full)
+      if score.fallbackFor != nil { details["used_stem_fallback"] = true }
       if let base { details["window_check"] = try await rehearsals.verify(score,base:base) }
       let gaps = score.possibleGaps
       if !gaps.isEmpty { details["possible_gaps"] = gaps }

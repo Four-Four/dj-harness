@@ -21,6 +21,9 @@ private struct Journal: Codable {
 
 @MainActor final class Station: ObservableObject {
   let conversations = DirectorConversations()
+  let connection = DJConnection()
+  let openingClock: OpeningClock
+  private static let dismissedRetry = "dismissedDJRequest"
   let setArchive: SetArchive
   let analysisSettings: AnalysisSettings
   @Published var catalog = Catalog([])
@@ -125,14 +128,6 @@ private struct Journal: Codable {
   @Published private(set) var waitingForAirPlay = false
   private var airPlayWatch: RadioDeviceObservation?
   private var airPlayTimeout: Task<Void, Never>?
-  // Keep the listener's existing Mix points setting across planner updates.
-  private static let mixPointsDefaultsKey = "conservativeMixPoints"
-  @Published var mixPoints: Bool {
-    didSet {
-      defaults.set(mixPoints, forKey: Self.mixPointsDefaultsKey)
-      output.setMixPoints(mixPoints)
-    }
-  }
   @Published var volume: Double {
     didSet {
       output.setVolume(Float(volume))
@@ -166,7 +161,8 @@ private struct Journal: Codable {
 
   init(defaults d: UserDefaults = .standard, output: Output = Output(),
        now: @escaping () -> ContinuousClock.Instant = { .now },
-       directorFactory: (() throws -> Director)? = nil) {
+       openingClock: OpeningClock? = nil, directorFactory: (() throws -> Director)? = nil) {
+    self.openingClock = openingClock ?? OpeningClock()
     self.now = now
     self.directorFactory = directorFactory
     introductionArchive = IntroductionArchive(defaults: d)
@@ -178,7 +174,7 @@ private struct Journal: Codable {
     spending = DJSpending(d)
     passageScan = PassageScan(d)
     mixPreferences = MixPreferences(d)
-    recording = StationRecording(output.recorder,log:output.performanceLog)
+    recording = StationRecording(output.recorder,log:output.performanceLog,preferences:d)
     self.output = output
     sources = SourceAccess(defaults: d)
     let p = Provider(rawValue: d.string(forKey: "provider") ?? "") ?? .openAI
@@ -193,7 +189,6 @@ private struct Journal: Codable {
     web = d.object(forKey: "web") as? Bool ?? false
     beatportDiscovery = d.bool(forKey: "beatportDiscovery")
     device = d.string(forKey: "output") ?? ""
-    mixPoints = d.object(forKey: Self.mixPointsDefaultsKey) as? Bool ?? true
     volume = d.object(forKey: "volume") as? Double ?? 0.8
     let j =
       d.data(forKey: "station").flatMap { try? JSONDecoder().decode(Journal.self, from: $0) }
@@ -209,6 +204,10 @@ private struct Journal: Codable {
     terminationObserver = NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
       .sink { [weak self] _ in
         self?.setArchive.save()
+        if let self, case .interrupted = self.connection.notice {
+          self.work.finish(outcome: "Request failed")
+          self.cancelSelection()
+        }
         self?.work.flushPlayback()
         self?.recording.finishBeforeQuit()
         self?.savePlaybackPosition()
@@ -241,9 +240,14 @@ private struct Journal: Codable {
       persist()
     }
     output.setVolume(Float(volume))
-    output.setMixPoints(mixPoints)
+    output.setMixPoints(true)
     output.setRoute(device)
     refresh()
+    // Progress posts may follow the listener's last request in the journal.
+    if let message = lines.last(where: { $0.listener }),
+       d.string(forKey: Self.dismissedRetry) != message.id.uuidString {
+      connection.restore(message, work: work.history.first { $0.kind != .review })
+    }
   }
   private static func modelKey(_ p: Provider, _ mode: DirectorAccess, _ profile: String) -> String {
     if mode == .apiKey { return "model." + p.rawValue }
@@ -800,7 +804,7 @@ private struct Journal: Codable {
           !waitingForFirst, stagedIDs.isEmpty, caughtUpOn != play else { return }
     let newTrack = caughtUpOn != nil
     if newTrack { caughtUpOn = nil }
-    if mixPoints, scheduled == nil, reserve.due(state.coverage,lead:play) {
+    if scheduled == nil, reserve.due(state.coverage,lead:play) {
       scheduleResearch(.arrange)
     }
     if scheduled == nil && (!spending.metered || newTrack) { scheduleResearch(.ongoing) }
@@ -845,6 +849,13 @@ private struct Journal: Codable {
   func send(_ text: String) {
     let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !prompt.isEmpty else { return }
+    if openingClock.question != nil, researchBudget.question == nil {
+      switch prompt.lowercased() {
+      case "yes", "yes please", "allow 3 more minutes": openingClock.answer(true); return
+      case "no", "no thanks": openingClock.answer(false); return
+      default: break
+      }
+    }
     // Resolve permissions locally. Never send an approval to the model or
     // interpret it later as a new musical direction.
     if let id = researchBudget.question?.id {
@@ -868,7 +879,7 @@ private struct Journal: Codable {
       if let set = setArchive.sets.first {
         exportNotes(SetNotes(set, title: direct && command.count > 1 ? String(command[1]) : ""))
       } else {
-        lines.append(.init(listener:false,text:"Play a record first. Set notes start with the first audio played on this Mac."))
+        lines.append(.init(listener:false,text:"Play a track first. Set notes start with the first audio played on this Mac."))
       }
       persist()
       return
@@ -891,14 +902,27 @@ private struct Journal: Codable {
   }
 
   private func submitMusicRequest(_ prompt: String, voiceID: String? = nil, mac: Bool = false) {
+    if voiceID == nil, audio.playing, pendingSeek == nil, ListenerEvidence.isFeedback(prompt),
+       let db = catalog.memoryURL {
+      let recent = sampleBank.recent, end = recent.seconds, plan = setPlan
+      ListenerEvidence.queue.async { [weak self] in
+        let id = try? ListenerEvidence.save(prompt,at:end,in:recent,db:db,plan:plan)
+        Task { @MainActor [weak self] in
+          guard let self, self.catalog.memoryURL == db else { return }
+          if id != nil { self.memoryRevision &+= 1; self.work.playback("Feedback saved with the preceding audio") }
+          else { self.work.playback("No eligible audio to attach to that comment") }
+        }
+      }
+    }
     // Ordinary feedback rides the existing turn, including while an opening
     // is being prepared. Transport and explicit redirects take priority.
-    if working, let inbox = listenerInbox, voiceID == nil,
+    if working, connection.notice == nil, let inbox = listenerInbox, voiceID == nil,
        !ListenerInbox.interrupts(prompt), researchBudget.question == nil {
       let message = String(prompt.prefix(16000))
       lines.append(.init(listener:true,text:message))
       mixFeedback.listenerSpoke()
       mixPreferences.dismiss()
+      openingClock.clearChoice()
       inbox.add(message)
       persist()
       return
@@ -928,6 +952,27 @@ private struct Journal: Codable {
     // Do not change transport, the prepared queue or refill state for a question.
     plan(replace: true, listenerTurn: true, mac: mac)
   }
+  func reconnectDJ() {
+    switch connection.notice {
+    case .interrupted:
+      connection.resume()
+    case .saved(let id):
+      guard !working, !audio.playing, !catalog.songs.isEmpty,
+            lines.last(where: { $0.listener })?.id == id else { return }
+      issue = nil
+      // A new process has no live provider session. Keep the journal intact
+      // and start a fresh turn only on an explicit request from the listener.
+      plan(replace: true, listenerTurn: true)
+    case nil: break
+    }
+  }
+
+  func dismissRetry() {
+    guard case .saved(let id) = connection.notice else { return }
+    defaults.set(id.uuidString, forKey: Self.dismissedRetry)
+    connection.cancel()
+  }
+
   func stopDJ() {
     reviews.stop(self)
     if activeVisit != nil { stopResearch(); return }
@@ -1134,6 +1179,7 @@ private struct Journal: Codable {
     persist()
   }
   private func cancelSelection(preserveResearch: Bool = false) {
+    openingClock.finish()
     reviewID = nil
     if reviews.active { reviews.interrupt(self) }
     if preserveResearch, let visit = activeVisit { scheduled = (now(), visit) }
@@ -1148,6 +1194,7 @@ private struct Journal: Codable {
     work.finish(outcome: preserveResearch ? "Interrupted" : "Stopped")
     if !preserveResearch { lastRefill = nil }
     selectionTask?.cancel()
+    connection.cancel()
     selectionTask = nil
     working = false
     waitingForFirst = false
@@ -1155,6 +1202,7 @@ private struct Journal: Codable {
   private func receive(_ state: OutputState) {
     spending.refresh()
     let prior = audio
+    if state.playing, case .saved = connection.notice { dismissRetry() }
     var display = state
     if let seek = pendingSeek {
       if state.lastSeek == seek.token || state.head.song?.id != seek.id {
@@ -1332,6 +1380,8 @@ private struct Journal: Codable {
     let token = UUID()
     version = token
     working = true
+    let restarting = listenerTurn && connection.notice != nil
+    connection.cancel()
     let purpose = visit?.purpose ?? (listenerTurn ? lines.last?.text : audio.head.song?.title) ?? ""
     director.transcript = work.begin(visit != nil ? .research : listenerTurn ? .listener : .refill,
       purpose: purpose, transcript: conversations.playback.begin(model: director.model))
@@ -1356,7 +1406,7 @@ private struct Journal: Codable {
         guard let self, let song = songs.first else { throw CancellationError() }
         @MainActor func unchanged() -> Bool {
           !Task.isCancelled && self.version == token && self.pauseGeneration == pauseAtRequest &&
-            !self.audio.playing && !self.audio.preparing && self.audio.head.playID == play &&
+            !self.audio.playing && !self.audio.preparing && self.audio.head.playID == play && inbox?.hasPending != true &&
             self.pendingSeek == nil && self.audio.lastSeek == seekToken && opening.head == nil
         }
         guard unchanged() else { throw CancellationError() }
@@ -1368,6 +1418,7 @@ private struct Journal: Codable {
           let rack = PassageRack()
           try rack.armBatch(runs,order:songs,current:deck,busy:false,live:nil)
         }
+        self.openingClock.finish()
         self.work.expectOpening(song.id,play:deck.playID)
         await withCheckedContinuation { done in
           self.output.enqueue(songs,replace:true,start:true,prepared:deck,protectMix:true,
@@ -1389,6 +1440,31 @@ private struct Journal: Codable {
         return self.audio.head
       }
     }
+    if startOpening != nil {
+      openingClock.begin { [weak self] in
+        guard let self, self.version == token, self.working, !self.audio.playing, opening.head == nil,
+              self.pauseGeneration == pauseAtRequest, self.audio.lastSeek == seekToken,
+              self.pendingSeek == nil, self.audio.head.playID == play else { return }
+        let first = self.openingClock.candidate
+        guard first != nil || self.work.opening?.selecting == true ||
+              OpeningClock.requestsMusic(purpose) else { return }
+        self.cancelSelection()
+        if let prepared = first {
+          let first = prepared.song
+          self.automatic = true
+          self.resumeOnSelection = true
+          self.reserve = PlanningReserve()
+          self.stagedIDs = [first.id]
+          self.waitingForFirst = true
+          self.output.enqueue([first],replace:true,start:true,prepared:prepared,protectMix:true,origin:play,
+                              passageOrigin:anchors,openFromPause:play != nil,openingDone:{})
+          self.lines.append(.init(listener:false,text:"Starting with " + first.title + " while I plan the next mix."))
+        } else {
+          self.lines.append(.init(listener:false,text:"The preparation time ran out before I chose a playable opening track. Nothing was started."))
+        }
+        self.persist()
+      }
+    }
     let turn = DJTurn(messages: lines, playing: audio.playing,
                       requestLimit: listenerTurn ? (limit > 0 ? limit : 12) : 8,
                       followUp: visit, canSchedule: scheduled == nil && !researchBudget.disabled && !work.failed,
@@ -1398,18 +1474,18 @@ private struct Journal: Codable {
                         ? mixFeedback.due(audio) : nil, spending: spending.metered ? spending : nil,
                       deckControl: { [weak self] command in
                         guard !Task.isCancelled, let self, self.version == token else {
-                          return "Cancelled · this turn ended."
+                          return "Canceled · this turn ended."
                         }
                         return await self.output.performance(command,seek:seekToken,origin:opening.head?.playID ?? play,
                                                              expected:anchors,access:opening.access)
-                      }, startOpening:startOpening, playbackReceipts: work.receipts, stems: stemJobs, chat: mixChat, searches: djSearches,
+                      }, startOpening:startOpening, openingClock:startOpening == nil ? nil : openingClock, playbackReceipts: work.receipts, stems: stemJobs, chat: mixChat, searches: djSearches,
                       playedSet: listenerTurn && mac ? setArchive.sets.first : nil, sampleBank: sampleBank,
-                      inbox:inbox,reserveBars:reserve.target)
+                      inbox:inbox,reserveBars:reserve.target,
+                      connection: voiceID == nil ? connection : nil, restartingRequest: restarting)
     let library = catalog
     let prompt = lines.filter(\.listener).suffix(16).map(\.text)
     let memo = notes
     let plan = setPlan
-    let enabled = mixPoints
     let allowance = playbackClipSeconds
     let placement = audio.mixPoints
     let past = history.map(\.trackID)
@@ -1427,6 +1503,7 @@ private struct Journal: Codable {
     selectionTask = Task {
       defer {
         if token == version {
+          openingClock.finish()
           activeVisit = nil
           listenerInbox = nil
           // A message may arrive while the last response or the replacement
@@ -1441,7 +1518,7 @@ private struct Journal: Codable {
         let pick = try await director.select(
           catalog: library, instructions: prompt, notes: memo, history: past, current: current,
           excluded: excluded, recent: recent, playback: head, queued: queue,
-          listenerTurn: listenerTurn, lastReply: lastReply, setPlan: plan, clipSeconds: allowance, mixPoints: enabled,
+          listenerTurn: listenerTurn, lastReply: lastReply, setPlan: plan, clipSeconds: allowance, mixPoints: true,
           placement: placement, dj: turn)
         guard token == version, !Task.isCancelled else { return }
         if let draft = pick.setNotes {
@@ -1502,7 +1579,7 @@ private struct Journal: Codable {
         }
         persist()
         if update.opensFromPause { reserve = PlanningReserve() }
-        if enabled, let bars = pick.reserveBars { reserve.set(bars) }
+        if let bars = pick.reserveBars { reserve.set(bars) }
         if visit != nil, let update = pick.activity { previousResearch = update }
         if let followUp = pick.followUp, automatic || !update.songs.isEmpty {
           caughtUpOn = nil

@@ -68,18 +68,18 @@ extension Diagnostics {
     try require(impossible == nil, "no phrase blend can erase a protected passage")
     let tooLate = try RadioMixPlacement.choose(from: first, position: 287, soloStart: 0, to: warm, id: b.id)
     try require(tooLate == nil, "no phrase fits after a late seek")
-    // At 120 BPM the same short record fits either an early 32-bar mix or
+    // At 120 BPM the same short track fits either an early 32-bar mix or
     // 16 bars after the listener asks to hear the opening uninterrupted.
     let short = try song("Short pulse", phase: 0, seconds: 88)
     let shortTrack = try track(short, shift: 0)
     let shortPoints = try RadioMixPlacement.choose(from: shortTrack, position: 8, soloStart: 0, to: next, id: b.id)
     try require(shortPoints.map { abs($0.exit - 16) < 0.001 && abs($0.entry - 16.125) < 0.001 &&
                 $0.bars == 32 && abs($0.sourceSpan - 64) < 0.001 && $0.exit + $0.sourceSpan < short.duration } == true,
-                "short record supports a full 32-bar blend without forced solo time")
+                "short track supports a full 32-bar blend without forced solo time")
     let protectedPoints = try RadioMixPlacement.choose(from: shortTrack, position: 8, soloStart: 0, to: next,
       id: b.id, window: .init(earliestExit: 40))
     try require(protectedPoints.map { (40..<53).contains($0.exit) && $0.bars == 16 && $0.exit + $0.sourceSpan < short.duration } == true,
-                "short record respects a protected opening and fits a 16-bar mix-out")
+                "short track respects a protected opening and fits a 16-bar mix-out")
     let probes: [(String, RadioMixPlacement.Points?)] = [
       ("normal", points), ("cached", again), ("directed", directed), ("short", shortPoints),
       ("protected", protectedPoints), ("blocked", impossible), ("late", tooLate)
@@ -130,7 +130,7 @@ extension Diagnostics {
     from.updateIntent(.init(enterAfter: 10, exitBefore: 164, protected: [150..<160]))
     to.updateIntent(.init(enterAfter: 40, protected: [43..<50]))
     try fallback.start(from)
-    try require(abs(from.position - 10) < 0.001, "opening record honours entry")
+    try require(abs(from.position - 10) < 0.001, "opening track honors entry")
     fallback.queued = to
     try from.seek(159.95)
     for _ in 0..<4 { try fallback.render(into: pcm) }

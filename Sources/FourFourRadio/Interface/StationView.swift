@@ -9,6 +9,7 @@ struct StationView: View {
   @StateObject private var prompt = PromptDictation()
   @State private var lines: [ChatLine] = []
   @State private var working = false
+  @State private var connectionNotice: DJConnection.Notice?
   @State private var opening = false
   @State private var question: DJResearchBudget.Question?
   @State private var issue: String?
@@ -79,6 +80,7 @@ struct StationView: View {
     .onReceive(station.$working.removeDuplicates()) { working = $0 }
     .onReceive(station.work.$opening.map { $0 != nil }.removeDuplicates()) { opening = $0 }
     .onReceive(station.$issue.removeDuplicates()) { issue = $0 }
+    .onReceive(station.connection.$notice.removeDuplicates()) { connectionNotice = $0 }
     .onReceive(station.$model.removeDuplicates()) { model = $0 }
     .onReceive(station.$indexing.removeDuplicates()) { indexing = $0 }
     .onReceive(station.$libraryStatus.removeDuplicates()) { source = $0 }
@@ -138,12 +140,12 @@ struct StationView: View {
         VStack(spacing: 13) {
           Text("What should we play?").font(.system(size: 29, weight: .medium)).tracking(-0.75)
           if hasMusic {
-            Text("Name a record, set the mood or tell the DJ how to mix.")
+            Text("Name a track, set the mood or tell the DJ how to mix.")
               .foregroundStyle(.secondary).font(.system(size: 14))
           }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
-        StationThread(lines: lines, working: working && !opening, log: station.conversations.playback,
+        StationThread(lines: lines, working: working && !opening && connectionNotice == nil, log: station.conversations.playback,
                       mixPreferences: station.mixPreferences, question: question, review: review, answer: station.answerResearch) {
           showActivity()
         }
@@ -166,9 +168,24 @@ struct StationView: View {
               .buttonStyle(.plain).accessibilityLabel("Dismiss error")
           }.font(.callout).padding(.horizontal, 5)
         }
-        if working && opening && question == nil {
-          PlanningStatus(work:station.work,show:showActivity)
+        if let notice = connectionNotice {
+          HStack(spacing: 10) {
+            Image(systemName: "wifi.exclamationmark").foregroundStyle(.orange)
+            Text(notice.text).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            switch notice {
+            case .interrupted:
+              Button("Reconnect", action: station.reconnectDJ)
+            case .saved:
+              Button("Retry request", action: station.reconnectDJ).disabled(!hasMusic || working)
+              Button(action: station.dismissRetry) { Image(systemName: "xmark") }
+                .buttonStyle(.plain).accessibilityLabel("Dismiss retry")
+            }
+          }.font(.callout).controlSize(.small).padding(.horizontal, 5)
+        } else if working && opening && question == nil {
+          PlanningStatus(work:station.work,clock:station.openingClock,show:showActivity)
         }
+        OpeningPermission(clock: station.openingClock)
         ChatComposer(prompt: prompt, working: working && question == nil, asking: question != nil, send: station.send, stop: station.stopDJ)
       }.frame(maxWidth: StationLayout.column).padding(.horizontal, StationLayout.margin)
         .padding(.top, 8).padding(.bottom, 16)

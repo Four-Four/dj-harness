@@ -1,6 +1,6 @@
 [
   {
-    "description" : "The local catalogue in compact rows. ID is always included. Default columns are artist and title. Omit filters for all music, or filter on any fields. Arrays mean OR, different fields mean AND. Query searches metadata and descriptions. Default limit 200. Request a larger limit, even the whole catalogue, or page with next_offset. Large results count toward context on subsequent requests. Sorted by ID. You can resume with the same filters and next_offset after reopening an unchanged library.",
+    "description" : "The local catalog in compact rows. ID is always included. Default columns are artist and title. Omit filters for all music, or filter on any fields. Arrays mean OR, different fields mean AND. Query searches metadata and descriptions. Default limit 200. Request a larger limit, even the whole catalog, or page with next_offset. Large results count toward context on subsequent requests. Sorted by ID. You can resume with the same filters and next_offset after reopening an unchanged library.",
     "name" : "list_tracks",
     "parameters" : {
       "additionalProperties" : false,
@@ -300,7 +300,7 @@
           "type" : "string"
         },
         "mix_intents" : {
-          "description" : "Optional per-record directions in original track seconds. Enter at or after enter_after. Start mixing OUT after play_through and finish by exit_before. preferred_overlap_bars is for this record's exit. Protect passages from overlap and speech. An ID alone clears its directions.",
+          "description" : "Optional per-track directions in original track seconds. Enter at or after enter_after. Start mixing OUT after play_through and finish by exit_before. preferred_overlap_bars is for this track's exit. Protect passages from overlap and speech. An ID alone clears its directions.",
           "items" : {
             "additionalProperties" : false,
             "properties" : {
@@ -957,7 +957,7 @@
     "type" : "function"
   },
   {
-    "description" : "Explore musical neighbours of a known recording. Routes: explore mixes evidence, notebook follows saved directed pairs, related follows credits, tags and artists, sound compares local audio, detour crosses genres. Supports search filters, prefer, sound, offset and limit.",
+    "description" : "Explore musical neighbors of a known recording. Routes: explore mixes evidence, notebook follows saved directed pairs, related follows credits, tags and artists, sound compares local audio, detour crosses genres. Supports search filters, prefer, sound, offset and limit.",
     "name" : "explore_connections",
     "parameters" : {
       "additionalProperties" : false,
@@ -1350,7 +1350,7 @@
           "type" : "array"
         },
         "mix_intents" : {
-          "description" : "Optional per-record directions in original track seconds. Enter at or after enter_after. Start mixing OUT after play_through and finish by exit_before. preferred_overlap_bars is for this record's exit. Protect passages from overlap and speech. An ID alone clears its directions.",
+          "description" : "Optional per-track directions in original track seconds. Enter at or after enter_after. Start mixing OUT after play_through and finish by exit_before. preferred_overlap_bars is for this track's exit. Protect passages from overlap and speech. An ID alone clears its directions.",
           "items" : {
             "additionalProperties" : false,
             "properties" : {
@@ -1745,7 +1745,7 @@
     "type" : "function"
   },
   {
-    "description" : "Search the local index for 2, 4, 8 or 16 bars. Best matching window per record. percussion favours attacks with little bass. isolated_vocal requires voice evidence and sparse accompaniment. chord is a tentative triad quality. rhythm compares two-bar attacks with reference_id at reference_seconds. Inspect or listen to verify. Partial coverage while indexing.",
+    "description" : "Search the local index for 2, 4, 8 or 16 bars. Best matching window per track. percussion favors attacks with little bass. isolated_vocal requires voice evidence and sparse accompaniment. chord is a tentative triad quality. rhythm compares two-bar attacks with reference_id at reference_seconds. Inspect or listen to verify. Partial coverage while indexing.",
     "name" : "find_passages",
     "parameters" : {
       "additionalProperties" : false,
@@ -1907,7 +1907,7 @@
                 "type" : "string"
               },
               "mix_intents" : {
-                "description" : "Optional per-record directions in original track seconds. Enter at or after enter_after. Start mixing OUT after play_through and finish by exit_before. preferred_overlap_bars is for this record's exit. Protect passages from overlap and speech. An ID alone clears its directions.",
+                "description" : "Optional per-track directions in original track seconds. Enter at or after enter_after. Start mixing OUT after play_through and finish by exit_before. preferred_overlap_bars is for this track's exit. Protect passages from overlap and speech. An ID alone clears its directions.",
                 "items" : {
                   "additionalProperties" : false,
                   "properties" : {
@@ -2057,7 +2057,7 @@
           "type" : "string"
         },
         "mix_intents" : {
-          "description" : "Optional per-record directions in original track seconds. Enter at or after enter_after. Start mixing OUT after play_through and finish by exit_before. preferred_overlap_bars is for this record's exit. Protect passages from overlap and speech. An ID alone clears its directions.",
+          "description" : "Optional per-track directions in original track seconds. Enter at or after enter_after. Start mixing OUT after play_through and finish by exit_before. preferred_overlap_bars is for this track's exit. Protect passages from overlap and speech. An ID alone clears its directions.",
           "items" : {
             "additionalProperties" : false,
             "properties" : {
@@ -2538,6 +2538,63 @@
     "type" : "function"
   },
   {
+    "description" : "Edit a finished local multitrack by recording ID from review_performance. inspect pages through sections and versions. open a section (1-based) or saved recipe into a fresh draft. save a named version from the original or a prior version. Supply start_seconds and either a prepared passage or deck and gain (0–1, 6 = shared FX). end_seconds defaults to the end. Use original times. Append at duration. No live changes. Export from Recordings.",
+    "name" : "set_studio",
+    "parameters" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "action" : {
+          "enum" : [
+            "inspect",
+            "open",
+            "save"
+          ],
+          "type" : "string"
+        },
+        "deck" : {
+          "type" : "integer"
+        },
+        "end_seconds" : {
+          "type" : "number"
+        },
+        "gain" : {
+          "type" : "number"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "offset" : {
+          "type" : "integer"
+        },
+        "passage" : {
+          "type" : "string"
+        },
+        "recipe" : {
+          "type" : "string"
+        },
+        "recording" : {
+          "type" : "string"
+        },
+        "section" : {
+          "type" : "integer"
+        },
+        "start_seconds" : {
+          "type" : "number"
+        },
+        "version" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "action",
+        "recording"
+      ],
+      "type" : "object"
+    },
+    "strict" : false,
+    "type" : "function"
+  },
+  {
     "description" : "List samples, recent_master and saved phrases. Library cuts need id, name, start_seconds and either seconds (exact time) or beats (nearest grid beat, 0.25–32). Optional stem. For master use name, master_beat and beats. Each cut is 0.02–8 seconds.",
     "name" : "sample_bank",
     "parameters" : {
@@ -2679,7 +2736,7 @@
           "type" : "integer"
         },
         "repeat_beats" : {
-          "description" : "With bpm, test a repeating hit. The check reports gaps and truncation. Audio previews centre on the first repeat (up to 2s). Omit start_seconds and seconds.",
+          "description" : "With bpm, test a repeating hit. The check reports gaps and truncation. Audio previews center on the first repeat (up to 2s). Omit start_seconds and seconds.",
           "maximum" : 64,
           "minimum" : 0.25,
           "type" : "number"
@@ -3222,6 +3279,40 @@
         "based_on" : {
           "type" : "string"
         },
+        "bindings" : {
+          "items" : {
+            "additionalProperties" : false,
+            "properties" : {
+              "bar_offset" : {
+                "type" : "integer"
+              },
+              "cue_seconds" : {
+                "type" : "number"
+              },
+              "id" : {
+                "type" : "string"
+              },
+              "part" : {
+                "maximum" : 24,
+                "minimum" : 1,
+                "type" : "integer"
+              },
+              "sample_key" : {
+                "type" : "string"
+              },
+              "stem_set" : {
+                "type" : "string"
+              }
+            },
+            "required" : [
+              "part"
+            ],
+            "type" : "object"
+          },
+          "maxItems" : 24,
+          "minItems" : 1,
+          "type" : "array"
+        },
         "bus" : {
           "additionalProperties" : false,
           "description" : "One shared echo and room for all parts with shared=true. Moves use absolute passage beats.",
@@ -3317,7 +3408,7 @@
               },
               "answer" : {
                 "additionalProperties" : false,
-                "description" : "Let a non-lead layer through in gaps in a covering deck's isolated stem, or its cached vocals for a full record. Defaults 1 beat minimum, 0.125 beat fades, −38 dBFS, floor 0.",
+                "description" : "Let a non-lead layer through in gaps in a covering deck's isolated stem, or its cached vocals for a full track. Defaults 1 beat minimum, 0.125 beat fades, −38 dBFS, floor 0.",
                 "properties" : {
                   "fade_beats" : {
                     "maximum" : 2,
@@ -3495,6 +3586,69 @@
               "remove_move" : {
                 "type" : "number"
               },
+              "remove_response" : {
+                "type" : "boolean"
+              },
+              "response" : {
+                "additionalProperties" : false,
+                "description" : "Optional local reaction on this part. Source = another deck. Gains multiply existing controls, normal_gain defaults to 1. Omit lane for whole part. Threshold is ms of recurring kick separation or relative drift, dBFS for vocal overlap or low source energy.",
+                "properties" : {
+                  "condition" : {
+                    "enum" : [
+                      "kick_conflict",
+                      "drift",
+                      "vocal_overlap",
+                      "energy_drop"
+                    ],
+                    "type" : "string"
+                  },
+                  "from_beat" : {
+                    "type" : "number"
+                  },
+                  "gain" : {
+                    "maximum" : 1,
+                    "minimum" : 0,
+                    "type" : "number"
+                  },
+                  "hold_beats" : {
+                    "type" : "number"
+                  },
+                  "lane" : {
+                    "enum" : [
+                      "drums",
+                      "bass",
+                      "vocals",
+                      "instruments"
+                    ],
+                    "type" : "string"
+                  },
+                  "normal_gain" : {
+                    "maximum" : 1,
+                    "minimum" : 0,
+                    "type" : "number"
+                  },
+                  "ramp_beats" : {
+                    "type" : "number"
+                  },
+                  "source" : {
+                    "maximum" : 4,
+                    "minimum" : 1,
+                    "type" : "integer"
+                  },
+                  "threshold" : {
+                    "type" : "number"
+                  },
+                  "until_beat" : {
+                    "type" : "number"
+                  }
+                },
+                "required" : [
+                  "condition",
+                  "source",
+                  "gain"
+                ],
+                "type" : "object"
+              },
               "sample_key" : {
                 "description" : "Substitute a pad and keep the sampler part's timing, gain, EQ and effects.",
                 "type" : "string"
@@ -3503,7 +3657,7 @@
                 "type" : "integer"
               },
               "stem_moves" : {
-                "description" : "On a record deck including a lead. Requires four aligned stems. Per stem, increasing passage beats. Smooth ramps from gain 1, echo/reverb 0. For initial levels set a move at the part start. Edits replace the whole array, [] clears.",
+                "description" : "On a deck including a lead. Requires four aligned stems. Per stem, increasing passage beats. Smooth ramps from gain 1, echo/reverb 0. For initial levels set a move at the part start. Edits replace the whole array, [] clears.",
                 "items" : {
                   "additionalProperties" : false,
                   "properties" : {
@@ -3562,8 +3716,11 @@
         "full" : {
           "type" : "boolean"
         },
+        "if_stems_missing" : {
+          "type" : "string"
+        },
         "parts" : {
-          "description" : "Use 1–24 parts for a new score. Parts use [start,end) in beats from 0. One part per record deck at a time. Channel 5 supports four concurrent sample parts. Up to 6 minutes, 120 seconds of loop material before repeats.",
+          "description" : "Use 1–24 parts for a new score. Parts use [start,end) in beats from 0. One part per deck at a time. Channel 5 supports four concurrent sample parts. Up to 6 minutes, 120 seconds of loop material before repeats.",
           "items" : {
             "additionalProperties" : false,
             "description" : "Include id and cue_seconds for a recording, or sampler for a saved cut.",
@@ -3576,7 +3733,7 @@
               },
               "answer" : {
                 "additionalProperties" : false,
-                "description" : "Let a non-lead layer through in gaps in a covering deck's isolated stem, or its cached vocals for a full record. Defaults 1 beat minimum, 0.125 beat fades, −38 dBFS, floor 0.",
+                "description" : "Let a non-lead layer through in gaps in a covering deck's isolated stem, or its cached vocals for a full track. Defaults 1 beat minimum, 0.125 beat fades, −38 dBFS, floor 0.",
                 "properties" : {
                   "fade_beats" : {
                     "maximum" : 2,
@@ -3623,7 +3780,7 @@
                 "type" : "number"
               },
               "deck" : {
-                "description" : "1–4 records, stems or loops. 5 sampler only.",
+                "description" : "1–4 tracks, stems or loops. 5 sampler only.",
                 "maximum" : 5,
                 "minimum" : 1,
                 "type" : "integer"
@@ -3700,7 +3857,7 @@
                 "type" : "string"
               },
               "lead_beat" : {
-                "description" : "Optional queue lead change. Synced full records only, once per ID. First lead starts at 0. Keep each through the next lead and last through the end.",
+                "description" : "Optional queue lead change. Synced full tracks only, once per ID. First lead starts at 0. Keep each through the next lead and last through the end.",
                 "minimum" : 0,
                 "type" : "integer"
               },
@@ -3771,6 +3928,66 @@
                 },
                 "maxItems" : 32,
                 "type" : "array"
+              },
+              "response" : {
+                "additionalProperties" : false,
+                "description" : "Optional local reaction on this part. Source = another deck. Gains multiply existing controls, normal_gain defaults to 1. Omit lane for whole part. Threshold is ms of recurring kick separation or relative drift, dBFS for vocal overlap or low source energy.",
+                "properties" : {
+                  "condition" : {
+                    "enum" : [
+                      "kick_conflict",
+                      "drift",
+                      "vocal_overlap",
+                      "energy_drop"
+                    ],
+                    "type" : "string"
+                  },
+                  "from_beat" : {
+                    "type" : "number"
+                  },
+                  "gain" : {
+                    "maximum" : 1,
+                    "minimum" : 0,
+                    "type" : "number"
+                  },
+                  "hold_beats" : {
+                    "type" : "number"
+                  },
+                  "lane" : {
+                    "enum" : [
+                      "drums",
+                      "bass",
+                      "vocals",
+                      "instruments"
+                    ],
+                    "type" : "string"
+                  },
+                  "normal_gain" : {
+                    "maximum" : 1,
+                    "minimum" : 0,
+                    "type" : "number"
+                  },
+                  "ramp_beats" : {
+                    "type" : "number"
+                  },
+                  "source" : {
+                    "maximum" : 4,
+                    "minimum" : 1,
+                    "type" : "integer"
+                  },
+                  "threshold" : {
+                    "type" : "number"
+                  },
+                  "until_beat" : {
+                    "type" : "number"
+                  }
+                },
+                "required" : [
+                  "condition",
+                  "source",
+                  "gain"
+                ],
+                "type" : "object"
               },
               "sampler" : {
                 "additionalProperties" : false,
@@ -3885,7 +4102,7 @@
                 "type" : "string"
               },
               "stem_moves" : {
-                "description" : "On a record deck including a lead. Requires four aligned stems. Per stem, increasing passage beats. Smooth ramps from gain 1, echo/reverb 0. For initial levels set a move at the part start. Edits replace the whole array, [] clears.",
+                "description" : "On a deck including a lead. Requires four aligned stems. Per stem, increasing passage beats. Smooth ramps from gain 1, echo/reverb 0. For initial levels set a move at the part start. Edits replace the whole array, [] clears.",
                 "items" : {
                   "additionalProperties" : false,
                   "properties" : {
@@ -3974,6 +4191,9 @@
           "description" : "Keep a copy under this name. Replaces the same name. Latest 16 in this chat.",
           "maxLength" : 48,
           "type" : "string"
+        },
+        "technique" : {
+          "type" : "string"
         }
       },
       "required" : [
@@ -3985,7 +4205,7 @@
     "type" : "function"
   },
   {
-    "description" : "No arguments lists recent master bounds and 10 recordings per offset. Supply seconds for actual presented audio, ending now or at start_seconds + seconds. Recording ID alone lists track changes and times. Add seconds and start_seconds to review that recording. Compare with a passage at beat or audition_id at offset_seconds. For the last played passage, specifying beat without a start time aligns recent audio to that beat. Local measurements by default.",
+    "description" : "No arguments lists recent handoffs, master bounds and 10 recordings per offset. Supply seconds for actual presented audio, ending now or at start_seconds + seconds. Recording ID alone lists track changes and times. Add seconds and start_seconds to review that recording. Compare with a passage at beat or audition_id at offset_seconds. For the last played passage, specifying beat without a start time aligns recent audio to that beat. Local measurements by default.",
     "name" : "review_performance",
     "parameters" : {
       "additionalProperties" : false,
@@ -4003,6 +4223,10 @@
           },
           "description" : "Only for audio in this request. Map each clip ID to a short listening observation.",
           "type" : "object"
+        },
+        "evidence_id" : {
+          "description" : "UUID from recent_handoffs, master_checks or listener feedback. Use alone or with listen.",
+          "type" : "string"
         },
         "listen" : {
           "type" : "boolean"
@@ -4047,7 +4271,8 @@
             "search",
             "save",
             "recall",
-            "annotate"
+            "annotate",
+            "inspect"
           ],
           "type" : "string"
         },
@@ -4177,7 +4402,7 @@
       "additionalProperties" : false,
       "properties" : {
         "append_ids" : {
-          "description" : "With schedule:true, optionally extend a playing queue. Link from its last record into these new eligible leads, in order. Omit existing IDs.",
+          "description" : "With schedule:true, optionally extend a playing queue. Link from its last track into these new eligible leads, in order. Omit existing IDs.",
           "items" : {
             "type" : "string"
           },
@@ -4286,7 +4511,7 @@
                 "type" : "string"
               },
               "parts" : {
-                "description" : "Use 1–24 parts for a new score. Parts use [start,end) in beats from 0. One part per record deck at a time. Channel 5 supports four concurrent sample parts. Up to 6 minutes, 120 seconds of loop material before repeats.",
+                "description" : "Use 1–24 parts for a new score. Parts use [start,end) in beats from 0. One part per deck at a time. Channel 5 supports four concurrent sample parts. Up to 6 minutes, 120 seconds of loop material before repeats.",
                 "items" : {
                   "additionalProperties" : false,
                   "description" : "Include id and cue_seconds for a recording, or sampler for a saved cut.",
@@ -4299,7 +4524,7 @@
                     },
                     "answer" : {
                       "additionalProperties" : false,
-                      "description" : "Let a non-lead layer through in gaps in a covering deck's isolated stem, or its cached vocals for a full record. Defaults 1 beat minimum, 0.125 beat fades, −38 dBFS, floor 0.",
+                      "description" : "Let a non-lead layer through in gaps in a covering deck's isolated stem, or its cached vocals for a full track. Defaults 1 beat minimum, 0.125 beat fades, −38 dBFS, floor 0.",
                       "properties" : {
                         "fade_beats" : {
                           "maximum" : 2,
@@ -4346,7 +4571,7 @@
                       "type" : "number"
                     },
                     "deck" : {
-                      "description" : "1–4 records, stems or loops. 5 sampler only.",
+                      "description" : "1–4 tracks, stems or loops. 5 sampler only.",
                       "maximum" : 5,
                       "minimum" : 1,
                       "type" : "integer"
@@ -4423,7 +4648,7 @@
                       "type" : "string"
                     },
                     "lead_beat" : {
-                      "description" : "Optional queue lead change. Synced full records only, once per ID. First lead starts at 0. Keep each through the next lead and last through the end.",
+                      "description" : "Optional queue lead change. Synced full tracks only, once per ID. First lead starts at 0. Keep each through the next lead and last through the end.",
                       "minimum" : 0,
                       "type" : "integer"
                     },
@@ -4494,6 +4719,66 @@
                       },
                       "maxItems" : 32,
                       "type" : "array"
+                    },
+                    "response" : {
+                      "additionalProperties" : false,
+                      "description" : "Optional local reaction on this part. Source = another deck. Gains multiply existing controls, normal_gain defaults to 1. Omit lane for whole part. Threshold is ms of recurring kick separation or relative drift, dBFS for vocal overlap or low source energy.",
+                      "properties" : {
+                        "condition" : {
+                          "enum" : [
+                            "kick_conflict",
+                            "drift",
+                            "vocal_overlap",
+                            "energy_drop"
+                          ],
+                          "type" : "string"
+                        },
+                        "from_beat" : {
+                          "type" : "number"
+                        },
+                        "gain" : {
+                          "maximum" : 1,
+                          "minimum" : 0,
+                          "type" : "number"
+                        },
+                        "hold_beats" : {
+                          "type" : "number"
+                        },
+                        "lane" : {
+                          "enum" : [
+                            "drums",
+                            "bass",
+                            "vocals",
+                            "instruments"
+                          ],
+                          "type" : "string"
+                        },
+                        "normal_gain" : {
+                          "maximum" : 1,
+                          "minimum" : 0,
+                          "type" : "number"
+                        },
+                        "ramp_beats" : {
+                          "type" : "number"
+                        },
+                        "source" : {
+                          "maximum" : 4,
+                          "minimum" : 1,
+                          "type" : "integer"
+                        },
+                        "threshold" : {
+                          "type" : "number"
+                        },
+                        "until_beat" : {
+                          "type" : "number"
+                        }
+                      },
+                      "required" : [
+                        "condition",
+                        "source",
+                        "gain"
+                      ],
+                      "type" : "object"
                     },
                     "sampler" : {
                       "additionalProperties" : false,
@@ -4608,7 +4893,7 @@
                       "type" : "string"
                     },
                     "stem_moves" : {
-                      "description" : "On a record deck including a lead. Requires four aligned stems. Per stem, increasing passage beats. Smooth ramps from gain 1, echo/reverb 0. For initial levels set a move at the part start. Edits replace the whole array, [] clears.",
+                      "description" : "On a deck including a lead. Requires four aligned stems. Per stem, increasing passage beats. Smooth ramps from gain 1, echo/reverb 0. For initial levels set a move at the part start. Edits replace the whole array, [] clears.",
                       "items" : {
                         "additionalProperties" : false,
                         "properties" : {
@@ -5200,7 +5485,7 @@
                   "type" : "null"
                 }
               ],
-              "description" : "Optional [from_bar,until_bar) within the loop, in overlap bars. Main lows yield to the loop. Loop low defaults to 1 here and is cut outside. Use null to undo the swap. Without a swap the loop EQ is independent of the main records."
+              "description" : "Optional [from_bar,until_bar) within the loop, in overlap bars. Main lows yield to the loop. Loop low defaults to 1 here and is cut outside. Use null to undo the swap. Without a swap the loop EQ is independent of the main tracks."
             },
             "beats" : {
               "enum" : [
@@ -5256,7 +5541,7 @@
           "type" : "object"
         },
         "mix_intents" : {
-          "description" : "Optional per-record directions in original track seconds. Enter at or after enter_after. Start mixing OUT after play_through and finish by exit_before. preferred_overlap_bars is for this record's exit. Protect passages from overlap and speech. An ID alone clears its directions.",
+          "description" : "Optional per-track directions in original track seconds. Enter at or after enter_after. Start mixing OUT after play_through and finish by exit_before. preferred_overlap_bars is for this track's exit. Protect passages from overlap and speech. An ID alone clears its directions.",
           "items" : {
             "additionalProperties" : false,
             "properties" : {

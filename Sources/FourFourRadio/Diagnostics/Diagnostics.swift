@@ -100,7 +100,7 @@ enum Diagnostics {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
-    let cue = PlayedSet.Cue(frame:0, deck:1, title:"First record", artist:"Test", source:0)
+    let cue = PlayedSet.Cue(frame:0, deck:1, title:"First track", artist:"Test", source:0)
     try SetNotebookPDF.write(SetNotes(PlayedSet(frames:48000, cues:[cue])), to:root.appendingPathComponent("test.pdf"))
     try await checkAccountAccess(in: root)
     let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!

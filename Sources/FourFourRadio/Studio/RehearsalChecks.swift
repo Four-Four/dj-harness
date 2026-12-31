@@ -22,7 +22,9 @@ final class RehearsalChecks {
       if compare { review.comparison = ComparisonMeter(start:start,seconds:seconds) }
       let pcm = try PassagePlayer.excerpt(score,beat:beat,seconds:seconds,review:review,monitor:monitor)
       try review.comparison?.passage(score)
-      return Take(id:score.name,beat:beat,seconds:seconds,pcm:pcm,attacks:review.report,layers:layers.report,
+      var report = review.report
+      report["deck_signals"] = review.deckEvidence
+      return Take(id:score.name,beat:beat,seconds:seconds,pcm:pcm,attacks:report,layers:layers.report,
                   comparison:review.comparison?.report)
     }
   }

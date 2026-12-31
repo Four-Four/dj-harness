@@ -1,6 +1,6 @@
 # DJ Harness technical reference
 
-**Standalone Mac app, version 1.0, build 133**
+**Standalone Mac app, version 1.0, build 138**
 
 The [reference test](../Tests/FourFourRadioTests/ReferenceTests.swift) exports the tool definitions and example brief from the app.
 
@@ -89,7 +89,7 @@ Source — [DJTurn](../Sources/FourFourRadio/Director/DJTurn.swift), [DirectedQu
 
 ## 2. Model API and prompt construction
 
-`Director.tools` assembles the available functions for each request. The expanded build 133 listener example contains 40 local functions. Opening a new set and reviewing a saved recording have their own configurations. Provider web search is separate. The application may narrow the list while it waits for a search or a final selection.
+`Director.tools` assembles the available functions for each request. Opening a new set and reviewing a saved recording have their own configurations. Provider web search is separate. The application may narrow the list while it waits for a search or a final selection.
 
 | Connection | Request and result format |
 | --- | --- |
@@ -173,6 +173,8 @@ Source — [PassageIndex](../Sources/FourFourRadio/Library/PassageIndex.swift), 
 
 ## 5. Queue changes and mix points
 
+The player always looks for a suitable phrase for the outgoing track and a cue in the incoming track. If it cannot find a suitable overlap, it can still blend near the end. Studio capture is a separate opt-in recording feature.
+
 `choose_tracks` accepts up to 15 distinct eligible IDs in playing order. Obtain them from the current turn. DJ tools, isolated vocals and similar material normally belong on a layer. Seeing an ID in an archive does not by itself make the track eligible for the queue.
 
 | Field | Effect |
@@ -184,11 +186,19 @@ Source — [PassageIndex](../Sources/FourFourRadio/Library/PassageIndex.swift), 
 | `use_auditions` | Select returned versions for adjacent pairs. Use at most eight IDs and one version per incoming recording. |
 | `use_passages` | Schedule up to four prepared arrangements in lead order. Avoid assigning a pair and a passage to the same handover. |
 
-The DJ can start a requested set with one library ID or prepare several sections before playback. With `start_opening`, pass the first ID and `use_passages`. The player prepares the linked leads and starts the set. Use `start_at_cue:true` to begin at the first arranged cue. The DJ can continue planning in the same turn. The tool can replace a paused set. It is unavailable during playback.
+The DJ aims to start within a minute and can keep planning during playback. For an intricate opening, `reserve_opening` takes an eligible track ID as a fallback. A reason requests up to three extra minutes. Only an explicit approval on the Mac extends the three-minute limit for that request. **Play now** starts the reserved track immediately. At the deadline the app starts the reserved track, or stops preparing if none was chosen. An ordinary question does not authorize playback. With `start_opening`, pass the first ID and `use_passages`. The player prepares the linked leads and starts the set. Use `start_at_cue:true` to begin at the first arranged cue. The DJ can continue planning in the same turn. The tool can replace a paused set. It is unavailable during playback.
 
 Chat messages reach the active DJ turn at the next model request. A message arriving during the final response gets a follow-up turn. Use `/now` followed by a new direction to interrupt the current task. The play, pause and skip controls work directly.
 
 During a live text conversation the DJ can send `post_chat` alongside other tool calls. The player displays one message of up to 400 characters per response. A listener update that arrived before delivery takes priority. A scheduled `chat_cues` line appears when the corresponding beat plays, even while a model request is in progress. A new direction invalidates old cues. Long silences can add a reminder to the next request already scheduled. The reminder never starts a separate model request. The status row tracks the most recent action and time since the last model response, including tool calls.
+
+### Recover a DJ request
+
+If the Mac goes offline, DJ Harness waits for a network connection and tries the interrupted model request once. **Reconnect** lets you try immediately or retry after a timeout, dropped stream or temporary gateway error. Playback continues through the prepared queue. Stop cancels the wait. Sending a new direction while disconnected replaces the interrupted request.
+
+The active session retains completed tool results. Reconnecting does not execute those tools again. An unconfirmed audio upload is omitted from the retry. The DJ can request another listen. Each attempt still uses the current budget or research allowance.
+
+After a relaunch, **Retry request** starts a fresh turn from the saved chat if the last listener request failed before it played or queued music. The app does not restore an in-memory tool session or submit that message automatically.
 
 ### Constrain a transition
 
@@ -203,7 +213,7 @@ This example keeps A’s section from 98 to 112 seconds clear, starts its exit n
    {"id":"B","enter_after":16}]}
 ```
 
-Use up to four protected ranges per recording. The outgoing record must clear the last protected range before its exit starts. The incoming record must complete its arrival before its first protected range. A preferred overlap of 16 or 32 bars is a request. Check the resolved plan.
+Use up to four protected ranges per recording. The outgoing track must clear the last protected range before its exit starts. The incoming track must complete its arrival before its first protected range. A preferred overlap of 16 or 32 bars is a request. Check the resolved plan.
 
 Source — [MixIntent](../Sources/FourFourRadio/Director/MixIntent.swift), [RadioMixPoints](../Sources/FourFourRadio/Audio/RadioMixPoints.swift), [RadioMixPlacement](../Sources/RadioBackend/Planner/RadioMixPlacement.swift).
 
@@ -249,9 +259,17 @@ Source — [TransitionAudition](../Sources/FourFourRadio/Audio/TransitionAuditio
 | `moves[].beat` | Absolute passage beat. Fractions are allowed. A move at beat 8 on a part starting at beat 4 occurs four beats into the part. |
 | `part` and `deck` | Part numbers count from 1 in the current draft. Deck numbers identify physical channels. A deck can host consecutive parts. |
 
+### Local reactions and reusable techniques
+
+A part's optional `response` runs locally during rehearsal and playback. For example, `{"condition":"kick_conflict","source":2,"gain":0,"ramp_beats":1,"hold_beats":8}` lowers this part when repeated low attacks conflict with deck 2. `drift` compares beat-to-beat changes in attack timing. `vocal_overlap` uses isolated vocals or stem automation on both parts. `energy_drop` can bring up a loop placed at `normal_gain:0`. Use a stem `lane` with stem automation. Gains multiply existing levels. Bass notes and stem bleed can trigger the detectors. The DJ can compare excerpts before deciding whether to use a rule.
+
+Use `if_stems_missing` on a new draft to name a prepared alternative with the same lead order. The check happens during composition. `used_stem_fallback` identifies a substitution. A stem that finishes later does not change a mix already on the decks.
+
+Call `repertoire` with `action:"inspect"` and an item ID to read a saved arrangement. Supply `compose_passage` with that ID as `technique` and a list of `bindings`. Replace a numbered part with a track ID and cue, optionally offset by whole bars on its grid, or replace a sampler part with `sample_key`. For example, `[{"part":1,"id":"a","cue_seconds":60,"bar_offset":-4}]` starts four bars before the beat closest to 60 seconds. The new lead determines tempo. Unchanged parts retain their automation and source references.
+
 ### Constraints checked before arming
 
-A passage has 1–24 parts and lasts at most 768 beats or six minutes, whichever comes first. Decks 1–4 play records or stems. Their parts cannot overlap on the same deck. Deck 5 accepts up to four simultaneous sampler parts.
+A passage has 1–24 parts and lasts at most 768 beats or six minutes, whichever comes first. Decks 1–4 play tracks or stems. Their parts cannot overlap on the same deck. Deck 5 accepts up to four simultaneous sampler parts.
 
 The first lead starts at beat zero. Each lead must last through the next lead change. The last lead must cover the end. A lead must be a synced, unlooped full recording. Each lead ID can appear once as lead. Its stems may still be automated.
 
@@ -313,7 +331,7 @@ Read `deck_status` before changing a running arrangement. Output can already con
 
 ### Prepare linked sections
 
-Use `arrange_set` for one to four linked sections. Each section accepts the same `parts`, `bus` and `chat_cues` as `compose_passage`, or a single prepared `passage` ID. Each section starts on a different record. End the first section on the record that starts the second. Include any work within that record in the second section.
+Use `arrange_set` for one to four linked sections. Each section accepts the same `parts`, `bus` and `chat_cues` as `compose_passage`, or a single prepared `passage` ID. Each section starts on a different track. End the first section on the track that starts the second. Include any work within that track in the second section.
 
 ```json
 {
@@ -408,7 +426,7 @@ The optional MLX worker starts with an isolated Python environment and a macOS s
 
 Use `layer_sources` with a stem to search prepared windows. Keep the returned track ID, `stem_set` and cue together. `compare_stems` accepts two to six choices and a duration of 0.1–8 seconds. Listening is optional. The [setup guide](#optional-stem-separation) covers separately installed models, versioned storage and the upgrade utility.
 
-A part with `stem:"vocals"` plays an isolated source. A full-record part with `stem_moves` can control drums, bass, vocals and instruments independently on the same deck. It needs all four aligned files. Separate lanes follow the original pitch-lock splice and loop seam. With all stem levels at 1 the deck uses the original recording. Only the changes require separated audio.
+A part with `stem:"vocals"` plays an isolated source. A full track with `stem_moves` can control drums, bass, vocals and instruments independently on the same deck. It needs all four aligned files. Separate lanes follow the original pitch-lock splice and loop seam. With all stem levels at 1 the deck uses the original recording. Only the changes require separated audio.
 
 In a pair audition, a third-deck loop uses a distinct recording, four or eight beats and a verified automatic overlap of at least eight bars. The loop needs a suitable grid, a usable attack estimate and enough source material outside protected sections. Use a passage for independent deck parts.
 
@@ -476,6 +494,26 @@ The WAV writer resamples in floating point. Above 0.97 it progressively reduces 
 
 For arranged passages the producer also captures up to 256 completed blocks of individual deck signals and the shared return. The largest history occupies 48 MiB of sample data. `recent_master.channel_ranges` reports the actual available intervals. An interval ends at a seek or an unavailable block. Specify `channels` with `master_beat`, `beats` and `name` on `sample_bank`. Decks 1–5 include their local processing. Channel 6 is the shared return alone. The fade to the lead affects every tap, including the effects return. These signals precede the master limiter. Each new cut reports `capture_stage` as `channels_pre_limiter` or `master_post_limiter`. Cuts and recent performance reviews must stay on one side of a seek. A selected sum exceeding full scale is attenuated uniformly. Omitting `channels` reads the ordinary master, available for up to 128 beats.
 
+### Studio
+
+**Settings → Playback → Save separate channels for Studio** is off by default. Turn it on before starting a recording to capture separate channels. The normal WAV remains independent. A companion `.djset` folder stores the 48 kHz channel contributions, arrangement drafts, sample recipes, edits and rendered replacements. Keep it with the WAV. Allow about 1.4 GB per active stereo channel per hour. A protected interval, low space or a stalled writer disables multitrack capture for that recording. The normal WAV can continue.
+
+Use **Activity → Recordings → Studio** to export the original or a saved version. The export contains a stereo float master and optionally six aligned WAVs for decks 1–4, sampler and shared effects. Each contribution includes the common limiter trim. The master matches the presented mix before output volume and before conversion to the regular recording format. Export runs locally without a model request.
+
+Ask the DJ to change a section, append a passage or save an alternate ending. `set_studio` uses a recording ID from `review_performance`. Use `inspect` for section numbers, times and versions. Use `open` with a section or replacement recipe to recover a draft for `compose_passage` and `rehearse_passage`. Free play and ordinary transitions expose cues and settings. Editing from a draft needs its original tracks, stems and samples. Channel edits and exports use the captured audio.
+
+Use `save` with a name, `start_seconds` and either a prepared passage or a deck and gain. Omit `end_seconds` to replace the ending or use the original duration as the starting point to append. Set `version` to continue a previous edit. Regions use original recording times. An edit to the same interval replaces it in the new version. Other edits must be disjoint. A replacement may change duration. The original and previous versions remain available.
+
+### Listener feedback
+
+During playback, short reactions such as “that was brilliant” can save a local note with the track IDs, current plan, arrangement, control settings and up to eight seconds ending at the time of the message. Prefix a comment with `/feedback ` to make the intent explicit. Capture respects seeks and protected sections. The library keeps the latest 32 clips. Notes persist across model changes. Use `recall_notes` with `listener-feedback` and pass the `evidence_id` to `review_performance`.
+
+The Mac keeps up to three four-second clips of recent lead changes in memory, including transitions that raised no warning. These come from completed output buffers before speaker volume. A busy Mac may skip a window. Seeking or clearing the mix drops these clips. The app excludes protected intervals.
+
+During playback, a planning request can tell the DJ about the latest handoff once. The DJ decides whether to listen. This uses the existing clip allowance and requires no recording or Studio session. Call `review_performance` without arguments for `recent_handoffs`, then pass only `evidence_id` and `listen:true` to hear one. When the DJ reports what it heard in `clip_reports`, later planning turns can see up to two short observations from those handoffs in `recent_mix_observations`. The library notebook tags listening reports from actual mixes with `presented`. These reports do not change listener preferences.
+
+Master warnings retain separate time windows. The last eight flagged windows are cached in memory until reset. `review_performance` returns measurements by default. Audio requires `listen:true` and clip allowance. Attack timing, drift, overlapping isolated vocal energy and sustained energy in the same band are estimates. They do not establish whether a transition worked musically.
+
 ### Three ways to inspect a performance
 
 | Call | Evidence |
@@ -484,7 +522,7 @@ For arranged passages the producer also captures up to 256 completed blocks of i
 | `read_set` | The latest available Mac set, in pages of 48 cues. Start at cue 1 and follow `next_cue`. Cue time identifies a lead change or a layer’s first signal. |
 | `review_performance` | Recent master measurements, a completed recording timeline or a short audio comparison. |
 
-With analysed mix points enabled, `RecentMix` retains up to 128 beats of stereo master audio. Call `review_performance` with `{}` for current bounds and finished recording IDs. A recording ID alone returns timeline changes. A request with `seconds` selects 1–12 seconds.
+`RecentMix` retains up to 128 beats of stereo master audio. Call `review_performance` with `{}` for current bounds and finished recording IDs. A recording ID alone returns timeline changes. A request with `seconds` selects 1–12 seconds.
 
 ```json
 {"recording":"recording-uuid","start_seconds":42,"seconds":6}
@@ -627,7 +665,7 @@ Install the optional workers with `sh Scripts/install-separation.sh` from the pr
 | `bs_roformer` | vocals, drums, bass, guitar, piano, other, instruments (guitar + piano + other) | [BS-Roformer-SW](https://github.com/nomadkaraoke/python-audio-separator/releases/tag/model-configs) |
 | `sam_audio` | target (mono, duplicated to stereo) | [SAM Audio Large FP16](https://huggingface.co/mlx-community/sam-audio-large-fp16) with [T5](https://huggingface.co/t5-base) |
 
-Omit `model` to prepare the preferred full separation, BS-RoFormer when installed. DJ Harness uses a complete BS-RoFormer set first, then a full HTDemucs FT set, then the original stems. An explicit choice overrides that order. Request `model` = `original` to prepare the original Demucs version, or set `stem_set` to `original` to play or compare it. A saved pad or rehearsed score retains its selected files. The DJ receives `preferred_separator` and `separation_models`. Use the tools with analysed mix points enabled. For example, to compare two vocal extractions, request the same window twice.
+Omit `model` to prepare the preferred full separation, BS-RoFormer when installed. DJ Harness uses a complete BS-RoFormer set first, then a full HTDemucs FT set, then the original stems. An explicit choice overrides that order. Request `model` = `original` to prepare the original Demucs version, or set `stem_set` to `original` to play or compare it. A saved pad or rehearsed score retains its selected files. The DJ receives `preferred_separator` and `separation_models`. For example, to compare two vocal extractions, request the same window twice.
 
 ```json
 {"id":"track-id","model":"htdemucs_ft","start_seconds":40,"seconds":8}
@@ -687,7 +725,7 @@ Source — [PassageStartTests](../Tests/FourFourRadioTests/PassageStartTests.swi
 
 ## 18. Tool index for library and turn control
 
-These 19 functions appear in a live text request with library memory, a set log and transport controls available. Analysed mix points and listening clips were off. The required fields come from the exported function definitions. A dash means the schema has no required top-level field. The selected operation can require additional arguments.
+These 19 functions appear in a live text request with library memory, a set log and transport controls available. The mixing tools appear in section 19. The required fields come from the exported function definitions. A dash means the schema has no required top-level field. The selected operation can require additional arguments.
 
 | Function | Required fields | Result or effect |
 | --- | --- | --- |
@@ -719,9 +757,9 @@ Source — [Function definitions](tool-schemas.json), [ToolCatalog](../Sources/F
 
 ## 19. Tool index for mixing and listening
 
-### Analysed mix points
+### Analyzed mix points
 
-With live deck control and stem preparation available, enabling analysed mix points adds the following 17 functions. These operations can use local analysis without a listening clip.
+The following functions are available with live deck control and stem preparation. These operations can use local analysis without a listening clip.
 
 | Function | Required fields | Result or effect |
 | --- | --- | --- |
@@ -741,7 +779,9 @@ With live deck control and stem preparation available, enabling analysed mix poi
 | `revise_passage` | `passage`, `at_beat` | Edit or exit a live score on a beat. |
 | `shape_delay` | `passage` | Change live feedback or its filter. |
 | `review_performance` | — | Inspect a master or recording interval. |
-| `repertoire` | — | Save, annotate or recall an item. |
+| `repertoire` | — | Save, inspect, annotate or recall an item. |
+| `set_studio` | `action`, `recording` | Inspect or edit a completed multitrack recording in a listener turn. |
+| `reserve_opening` | `id` | Reserve a first track while stopped. A reason can request more preparation time. |
 
 ### Listening clips
 
@@ -854,7 +894,7 @@ A filter or effect send must exceed 1% in magnitude for its channel marker to ap
 
 The whole deck can remain on one channel while the player adjusts its four stems. `stem_moves` supplies up to 64 moves per part. Each lane starts at full gain with both sends closed. Values change smoothly between moves, using the same clock as the deck.
 
-The sampler on channel 5 can show several pads. Its small pattern display has 16 cells. The hit counter shows the current hit and the number of hits. A loop on a record deck shows the current beat and loop length instead.
+The sampler on channel 5 can show several pads. Its small pattern display has 16 cells. The hit counter shows the current hit and the number of hits. A loop on a deck shows the current beat and loop length instead.
 
 Source — [DeckStrip](../Sources/FourFourRadio/Interface/DeckStrip.swift), [DeckMonitor](../Sources/FourFourRadio/Studio/DeckMonitor.swift), [DeckStems](../Sources/FourFourRadio/Studio/DeckStems.swift), [DeckMonitorTests](../Tests/FourFourRadioTests/DeckMonitorTests.swift).
 

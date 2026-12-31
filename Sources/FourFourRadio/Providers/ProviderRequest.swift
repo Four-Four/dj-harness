@@ -39,7 +39,7 @@ extension Director {
     try await researchBudget?.debit()
     let (data, response) = try await send(req)
     if access == .account && provider == .openAI, let http = response as? HTTPURLResponse,
-      http.statusCode >= 400,
+      http.statusCode >= 400, ![502, 503, 504].contains(http.statusCode),
       let dict = try? JSONSerialization.jsonObject(with: data) as? Object,
       let error = dict["error"] as? Object, let code = error["code"] as? String, !code.isEmpty
     {

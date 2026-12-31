@@ -125,7 +125,7 @@ extension PassageTests {
     #expect(accepted.hasPrefix("Scheduled"))
     try await waitFor { receipts.contains { $0.hasPrefix("Completed follow") } }
     #expect(heard == ["a","b","c"])
-    #expect(!receipts.contains { $0.contains("Cancelled") })
+    #expect(!receipts.contains { $0.contains("Canceled") })
     #expect(receipts.filter { $0.hasPrefix("Started") }.count == 2)
     #expect(hardware.blocks.allSatisfy { $0.1.frameLength > 0 })
     output.next()
@@ -149,8 +149,8 @@ extension PassageTests {
     try deck.seek(19)
     let run = try PassagePlayer(follow(songs,0))
     output.enqueue(order,replace:true,start:true,prepared:deck,passages:[run])
-    try await waitFor { receipts.contains { $0.hasPrefix("Completed follow") || $0.hasPrefix("Cancelled") } }
-    #expect(!receipts.contains { $0.hasPrefix("Cancelled") })
+    try await waitFor { receipts.contains { $0.hasPrefix("Completed follow") || $0.hasPrefix("Canceled") } }
+    #expect(!receipts.contains { $0.hasPrefix("Canceled") })
     #expect(receipts.contains { $0.hasPrefix("Started follow") })
     #expect(heard == ["a","b","c"])
     #expect(state.head.song?.id == "c")

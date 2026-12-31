@@ -27,7 +27,7 @@ extension Director {
 
 struct TransitionComparison {
   static let brief = """
-    On decks 1–4, including leads, stem_moves on a record part can change drums, bass, vocals or instruments without spending another deck. Check cached_stems via layer_sources. Use request_stems if available. A move like {"stem":"drums","beat":16,"gain":0} fades those drums out by beat 16 from their last setting. Anchor the starting beat to hold until then. Echo and reverb sends follow stem gain, deck fader and ducking, before deck EQ. The last lead returns to the original mix after the passage.
+    On decks 1–4, including leads, stem_moves on a track part can change drums, bass, vocals or instruments without spending another deck. Check cached_stems via layer_sources. Use request_stems if available. A move like {"stem":"drums","beat":16,"gain":0} fades those drums out by beat 16 from their last setting. Anchor the starting beat to hold until then. Echo and reverb sends follow stem gain, deck fader and ducking, before deck EQ. The last lead returns to the original mix after the passage.
     compare_transitions privately measures 2–4 versions. For a draft, try variants [{"passage":"ID","beat":12},{"passage":"ID","beat":12,"edits":[{"part":1,"move":{"beat":16,"low":0}}]}]. Or supply from, to and pair variants [{},{"bass_in":0.8}]. Use returned passage IDs with use_passages or pair IDs with use_auditions. If listen is available, listen:true sends all variants together at matched mono RMS for the next reply. Use the original levels in the measurements for gain decisions. Keep seconds × variants within the clip allowance. Measurements alone never mean you heard it. Choose freely, including intentional overlaps or no comparison.
     """
   var rows = [Object]()
@@ -92,7 +92,7 @@ struct TransitionComparison {
       guard let a = args["from"] as? String, let b = args["to"] as? String, a != b, known(a), known(b),
             library.material[a] == nil, library.material[b] == nil,
             let out = active[a] ?? library.byID[a], let incoming = active[b] ?? library.byID[b] else {
-        throw PlayerIssue("Choose two distinct known records for this comparison.")
+        throw PlayerIssue("Choose two distinct known tracks for this comparison.")
       }
       if current?.id == a, !playback.mix.isEmpty { throw PlayerIssue("This handover has already started.") }
       pair = (out,incoming)

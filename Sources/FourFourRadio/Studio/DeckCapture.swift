@@ -36,6 +36,11 @@ final class DeckCapture: @unchecked Sendable {
     }
   }
 
+  func withChannel<T>(_ deck: Int, frames count: Int, _ body: (UnsafeBufferPointer<Stereo>) throws -> T) rethrows -> T {
+    let base = offsets[deck]
+    return try pcm.withUnsafeBufferPointer { try body(.init(rebasing:$0[base..<(base+count)])) }
+  }
+
   func read(_ selection: [Int], at i: Int) -> Stereo {
     var value = Stereo.zero
     for key in selection where offsets[key] >= 0 { value += pcm[offsets[key]+i] }

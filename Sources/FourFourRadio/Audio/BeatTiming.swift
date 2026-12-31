@@ -95,7 +95,7 @@ final class BeatTiming {
     strideFrames = max(1,Int((rate / 11500).rounded()))
     let count = min(256,Int((rate / Double(strideFrames) * 0.017).rounded()))
     taper = (0..<count).map { Float(0.5 - 0.5 * cos(2 * .pi * Double($0) / Double(count-1))) }
-    guard let fft = vDSP_create_fftsetup(8, FFTRadix(kFFTRadix2)) else { throw PlayerIssue("Cannot analyse attack timing.") }
+    guard let fft = vDSP_create_fftsetup(8, FFTRadix(kFFTRadix2)) else { throw PlayerIssue("Cannot analyze attack timing.") }
     setup = fft
   }
   deinit { vDSP_destroy_fftsetup(setup) }

@@ -35,7 +35,7 @@ enum SetNotebookPDF {
 
   static func write(_ draft: SetNotes, to url: URL) throws {
     let pages = pages(draft.set)
-    guard !pages.isEmpty else { throw PlayerIssue("Play a record first.") }
+    guard !pages.isEmpty else { throw PlayerIssue("Play a track first.") }
     let packaged = Bundle.main.resourceURL?.appendingPathComponent("SetNotes")
     let root: URL
     if let packaged, FileManager.default.fileExists(atPath: packaged.path) { root = packaged }

@@ -25,6 +25,9 @@ extension SelectionSession {
     describePlayback(active)
     if let dj {
       await describeDJ(dj)
+      if dj.restartingRequest {
+        context["retry"] = "The listener asked to retry the last request after an interruption. Earlier DJ messages may describe plans that never played. Use the current deck and queue state."
+      }
     } else {
       brief += "\nFor choose_tracks.introductions: " + DJNote.brief + "\n" + DJNote.setContext + "\n" + RadioLineup.brief
       context["recent_on_air"] = DJNote.recent(recentPlays)
@@ -78,7 +81,7 @@ extension SelectionSession {
     if mixPoints || (dj != nil && clipBudget > 0) {
       brief += "\n" + TransitionFX.brief
       if mixPoints {
-        brief += "\nFor an ordinary matched transition, put fx on the EXITING record in mix_intents. Channel outgoing or incoming. Use at as a fraction of the full overlap. Example: [{\"channel\":\"incoming\",\"moves\":[{\"at\":0,\"filter\":-0.6},{\"at\":0.4,\"filter\":0}]}]."
+        brief += "\nFor an ordinary matched transition, put fx on the EXITING track in mix_intents. Channel outgoing or incoming. Use at as a fraction of the full overlap. Example: [{\"channel\":\"incoming\",\"moves\":[{\"at\":0,\"filter\":-0.6},{\"at\":0.4,\"filter\":0}]}]."
       }
       if dj != nil && clipBudget > 0 {
         brief += "\nYou may also set fx directly in audition_transition, including on a third-deck loop when present. With based_on, omit fx to keep it, provide all desired lanes to revise or [] to clear. Listen, compare and select via use_auditions."
@@ -88,10 +91,10 @@ extension SelectionSession {
       context["mix_intents"] = active.filter { $0.mixIntent != MixIntent() }.map { $0.mixIntent.object(id: $0.id) }
       brief += """
 
-      Use mix_intents in choose_tracks for the playing, queued or selected IDs. Check notes for the exact version. Give directions in original recording seconds. Example: protect a drop at 4:17–4:27 with {"id":"…","protect":[{"start":257,"end":267}]}. The Mac keeps the full passage clear of blends and speech. Use play_through to delay the start of an exit, exit_before to bound its finish, enter_after to skip an intro, or preferred_overlap_bars on the outgoing track. Use timing based on evidence. Preview and revise when useful. Unavailable analysis means unknown. Include final directions even if previewed. Omitted tracks retain their directions. Each supplied record replaces all its directions. A listener skip, an active transition or an elapsed deadline can supersede them.
+      Use mix_intents in choose_tracks for the playing, queued or selected IDs. Check notes for the exact version. Give directions in original recording seconds. Example: protect a drop at 4:17–4:27 with {"id":"…","protect":[{"start":257,"end":267}]}. The Mac keeps the full passage clear of blends and speech. Use play_through to delay the start of an exit, exit_before to bound its finish, enter_after to skip an intro, or preferred_overlap_bars on the outgoing track. Use timing based on evidence. Preview and revise when useful. Unavailable analysis means unknown. Include final directions even if previewed. Omitted tracks retain their directions. Each supplied track replaces all its directions. A listener skip, an active transition or an elapsed deadline can supersede them.
       """
       if dj != nil {
-        brief += "\nFor long overlaps, the outgoing record's arrangement in mix_intents can be weave, relay, breakaway or blend. Omit it to let the mixer choose. Leave enough room for the overlap before exit_before. Use reply with mix_intents to revise the mix without changing the queue."
+        brief += "\nFor long overlaps, the outgoing track's arrangement in mix_intents can be weave, relay, breakaway or blend. Omit it to let the mixer choose. Leave enough room for the overlap before exit_before. Use reply with mix_intents to revise the mix without changing the queue."
       }
     } else {
       brief += "\nMix points are off. Omit mix_intents."
@@ -100,19 +103,22 @@ extension SelectionSession {
 
   private func describeDJ(_ dj: DJTurn) async {
     if listenerTurn && !dj.playing && dj.startOpening != nil {
-      brief += mixPoints ? "\nFor a requested demo or intricate live set, prepare the opening sections before starting. Use arrange_set and pass use_passages to start_opening with the first lead ID. It queues the linked leads and starts the performance while you continue planning. Set start_at_cue:true to begin right on the first arranged beat. For immediate play start with one record. Never start for discussion or planning alone. Check deck_status for live timing. Append successors or deliberately replace the queue to change direction."
-        : "\nFor a requested new set, start_opening can play the first record while you select the rest. Never start for discussion or planning alone."
+      brief += "\nWhen asked to play a new set, aim to start within a minute. Call start_opening with one well-chosen first track as soon as you can, then keep planning while it plays. Don't wait for a whole set, stems or extended research. Never start or reserve music for discussion, rehearsal or preparation for later."
+      if mixPoints { brief += " For a prepared opening pass use_passages and optionally start_at_cue:true. Check deck_status and append later leads as you go." }
+      if dj.openingClock != nil {
+        brief += " For an intricate opening, reserve_opening with an eligible track early as a fallback. You have at most 180 seconds from the request. Only if the opening deserves longer, give reserve_opening a reason to ask for extra time. Only an explicit approval extends the deadline. Use your own judgment."
+      }
     }
     if !dj.spoken {
       brief += "\n" + MixChat.brief
       if dj.inbox?.canPublish == true { brief += "\n" + MixChat.liveBrief }
     }
     if listenerTurn, dj.playedSet != nil {
-      brief += "\nFor a listener request for handwritten set notes, read_set for the actual performance, then finish with handwritten_set_notes alone. Use short specific musical observations where useful. Omit guesses. Never turn the request into a new programme. For ordinary discussion, answer normally."
+      brief += "\nFor a listener request for handwritten set notes, read_set for the actual performance, then finish with handwritten_set_notes alone. Use short specific musical observations where useful. Omit guesses. Never turn the request into a new program. For ordinary discussion, answer normally."
     }
     brief += "\nGroup independent tool calls in one reply when useful. Wait for results when one decision depends on another, including listening before revising."
     brief += "\n" + DJSearchSets.brief
-    brief += "\nUse inspect_region for a local bar map of any known record. Choose start_bar (one-based) or start_seconds. Check voice spans, low-end changes, attacks and possible loops. Missing voice evidence means unknown. Pitch classes are rough, not keys."
+    brief += "\nUse inspect_region for a local bar map of any known track. Choose start_bar (one-based) or start_seconds. Check voice spans, low-end changes, attacks and possible loops. Missing voice evidence means unknown. Pitch classes are rough, not keys."
     context["records_since_chat"] = dj.chat.recordsSinceMessage
     if mixPoints {
       brief += "\n" + DeckPassage.brief + "\n" + SamplePattern.brief + "\n" + Groovebox.brief
@@ -120,14 +126,26 @@ extension SelectionSession {
       brief += """
 
       check_plan can test a proposed lead order with draft IDs, auditions and final mix_intents together. It spends no audio allowance. Use deck_status for the live clock. A layer returning to its only lead can run before play_through. Keep all parts out of protected intervals.
-      Search find_passages for local 2–16 bar sections by sound or rhythm, even on unfamiliar records.
+      Search find_passages for local 2–16 bar sections by sound or rhythm, even on unfamiliar tracks.
       For a ready layer, layer_sources(stem, bars, bpm) searches prepared tracks and measures that part. Keep the returned id, stem, stem_set and cue_seconds together. Energy can include bleed. Compare by ear if useful.
       If you want to change a score that's already running, check deck_status for rendering_parts, its ID and render_beat (ahead of the listener). Use revise_passage with a future whole at_beat allowing time for preparation. You can extend a loop and its lead, move a bass exchange, fade a layer to zero, add parts or exit back to the lead. Preserve lead order. Ordinary edit targets come after the join. stem_moves replaces future stem targets for that part. Only one change can wait. Check the receipt.
-      master_checks point to four seconds of completed master audio at at_s. Use review_performance(start_seconds, seconds, listen) to investigate. Timing and bass attacks are estimates against the deck tempo. Open vocal routes or prominent layers do not prove a clash. Preserve intentional breaks and drops. When useful, save an observation about what actually played.
-      rehearsal_checks compare stereo samples the output accepted with the same stereo rehearsal window before speaker volume, for scheduled two-track auditions and full passages. A common offset can affect the entire mix, including deliberate live edits. This cannot establish a clash between decks. Use at_s and seconds with review_performance to investigate if needed. Missing checks mean unknown.
-      review_performance checks the actual presented master. Omit arguments for recent bounds and finished recording IDs. Choose a short window and optional rehearsal reference. Controls are snapshots. When audio is available, listen:true spends clip seconds. Never claim hearing from levels alone.
-      repertoire holds your selected arrangements, transitions, grooves and samples across models and sets. Search for ideas and save anything worth revisiting, including a recent played passage by ID. Master samples saved there persist locally. Record notes and how to adapt the material. Only attribute real listener remarks to feedback. Recall prepares a version for editing or audition without scheduling it. These tools are optional.
+      For offline work on a finished set, set_studio can reopen a recorded section as a draft, save a changed passage over a region or new ending, append a passage, or lower a channel. Inspect versions to continue later. Save only at the listener's request. Use original recording times. Exports are local, from Recordings. Live playback is independent.
+      review_performance() lists recent_handoffs, master bounds and finished recordings. Use evidence_id for a handoff, master warning or listener-feedback note. Or select start_seconds and seconds, optionally with a rehearsal reference. Never claim hearing from levels alone. Treat recent_mix_observations as reports about specific mixes, not listener preferences.
+      master_checks flag four seconds at at_s. deck_status.presented_signals estimates levels, isolated vocals, attacks and drift. Open routes alone cannot tell you whether parts clash. rehearsal_checks compare the completed stereo master before speaker volume with the same rehearsal window. A shared offset or a deliberate edit can explain a difference. Missing evidence is unknown.
+      Borrow a technique without repeating the tracks. Get part numbers via repertoire(action:inspect,item). compose_passage(technique:item,bindings:[{part:1,id:ID,cue_seconds:TIME,bar_offset:-4},{part:3,sample_key:KEY}]) reuses automation and timing on a fresh beat grid. Unbound parts stay. Check the new mix. Optionally set if_stems_missing to a prepared draft ID with the same leads when composing new parts. It selects that fallback at preparation if stems are unavailable. Check the returned ID.
+      repertoire holds your selected arrangements, transitions, grooves and samples across models and sets. Search for ideas and save anything worth revisiting, including a recent played passage by ID. Master samples saved there persist locally. Save notes and how to adapt the material. Only attribute real listener remarks to feedback. Recall prepares a version for editing or audition without scheduling it. These tools are optional.
       """
+      if clipBudget > 0 {
+        brief += """
+
+        Once playback is covered, consider listening back to the actual mix when it could improve a later decision. A tricky handoff, a difference from rehearsal, listener feedback or a blend worth repeating are good reasons. Skip routine checks. You decide when to spend clip seconds.
+        To hear a saved moment, call review_performance with only evidence_id and listen:true. Apply what you hear to the next relevant mix. Keep useful details in clip_reports and save a note for any wider lesson worth recalling. Leave uncertain findings open.
+        """
+      }
+      if dj.playing {
+        let observations = dj.sampleBank.recent.monitor.observations
+        if !observations.isEmpty { context["recent_mix_observations"] = observations }
+      }
       let comparisons = dj.sampleBank.recent.verification.recent.suffix(2)
       if !comparisons.isEmpty { context["rehearsal_checks"] = comparisons.map(\.info) }
       let checks = dj.sampleBank.recent.checks(limit:2)
@@ -221,7 +239,7 @@ extension SelectionSession {
     if memory != nil {
       brief += """
 
-      recording_notes include listening observations, catalogue notes and listener feedback. Check the attached IDs, exact version and source. Clip times are approximate. Use local measurements for tempo and timing. Set-review notes are retrospective. Check cautions and alternate arrangements for the first two IDs in order. Other IDs are supporting records. Rehearse when uncertain. pairing_suggestions are optional, in the direction shown. IDs mentioned in either field do not grant playback eligibility. Use inspect_tracks for a closer look or recall_notes for more. Each automatic note appears once per conversation.
+      recording_notes include listening observations, catalog notes and listener feedback. Check the attached IDs, exact version and source. Clip times are approximate. Use local measurements for tempo and timing. Set-review notes are retrospective. Check cautions and alternate arrangements for the first two IDs in order. Other IDs are supporting tracks. Rehearse when uncertain. pairing_suggestions are optional, in the direction shown. IDs mentioned in either field do not grant playback eligibility. Use inspect_tracks for a closer look or recall_notes for more. Each automatic note appears once per conversation.
       """
     }
   }

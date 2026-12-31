@@ -47,8 +47,7 @@ struct MixPreferenceTests {
     defer { defaults.removePersistentDomain(forName: id) }
     defaults.set(true, forKey: "folderMode")
     let station = Station(defaults: defaults)
-    #expect(station.mixPoints && station.mixPreferences.ask)
-    station.mixPoints = false
+    #expect(station.mixPreferences.ask)
     let preferences = station.mixPreferences
     preferences.ask = false
     preferences.suggest("Longer overlaps", basedOn: "")
@@ -61,7 +60,7 @@ struct MixPreferenceTests {
     preferences.saveSuggestion()
     station.resetSession()
     let restored = Station(defaults: defaults)
-    #expect(!restored.mixPoints && !restored.mixPreferences.ask)
+    #expect(!restored.mixPreferences.ask)
     #expect(restored.mixPreferences.guidance == "Leave earlier, use long overlaps")
     restored.mixPreferences.edit("")
     #expect(MixPreferences(defaults).guidance.isEmpty)

@@ -59,11 +59,13 @@ struct DeckMonitor: Sendable {
     var otherPads: [Channel] = []
     var sample: Sample?
     var answering: Int?
+    var reading: DeckReading?
     var returnOnly: Bool { state == .finished && hasReturns && peak > 0.0001 }
     var active: Bool { state == .playing }
     var effectsLabel: String {
       if !active { return "" }
       var labels = [String]()
+      if reading?.reacting == true { labels.append("AUTO") }
       if abs(filter) > 0.01 { labels.append(filter > 0 ? "HP" : "LP") }
       if echo > 0.01 { labels.append(shared ? "S" : "E") }
       if let answering { labels.append("A\(answering)") }

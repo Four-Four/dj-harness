@@ -2,7 +2,7 @@ import Foundation
 
 extension Director {
   var findPassagesTool: Object {
-    tool("find_passages","Search the local index for 2, 4, 8 or 16 bars. Best matching window per record. percussion favours attacks with little bass. isolated_vocal requires voice evidence and sparse accompaniment. chord is a tentative triad quality. rhythm compares two-bar attacks with reference_id at reference_seconds. Inspect or listen to verify. Partial coverage while indexing.",
+    tool("find_passages","Search the local index for 2, 4, 8 or 16 bars. Best matching window per track. percussion favors attacks with little bass. isolated_vocal requires voice evidence and sparse accompaniment. chord is a tentative triad quality. rhythm compares two-bar attacks with reference_id at reference_seconds. Inspect or listen to verify. Partial coverage while indexing.",
          ["kind":["type":"string","enum":PassageIndex.Kind.allCases.map(\.rawValue)] as Object,
           "bars":["type":"integer","enum":[2,4,8,16]] as Object,
           "chord":["type":"string","enum":["minor","major"]] as Object,

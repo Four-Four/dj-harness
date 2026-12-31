@@ -69,7 +69,7 @@ private struct NotebookMenu: View {
 
   var body: some View {
     Menu("Handwritten Set Notes") {
-      if archive.sets.isEmpty { Text("Play a record to start a set") }
+      if archive.sets.isEmpty { Text("Play a track to start a set") }
       ForEach(archive.sets) { set in
         Button(set.label) {
           if let snapshot = archive.sets.first(where: { $0.id == set.id }) {

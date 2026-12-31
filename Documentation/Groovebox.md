@@ -1,8 +1,8 @@
 # DJ Harness sampler and drum machine
 
-Enable **Settings → Playback → Use analysed mix points** to give the model access to `groovebox`. A model can work on an instrument while the current record plays. The Mac renders the sound locally. Creating, inspecting, revising and previewing an instrument leave the queue alone.
+The DJ can use `groovebox` to work on an instrument while the current track plays. The Mac renders the sound locally. Creating, inspecting, revising and previewing an instrument leave the queue alone.
 
-A useful request in chat is “Take a short metallic sound from the drums on the current track. Build a swung percussion loop around it. Try two versions against the next record and keep the better one for later in the set.”
+A useful request in chat is “Take a short metallic sound from the drums on the current track. Build a swung percussion loop around it. Try two versions against the next track and keep the better one for later in the set.”
 
 ## Make a sound
 
@@ -53,7 +53,7 @@ Send up to twelve named lanes to `groovebox`. Each lane plays one sound. Here th
 - In a grid, `.` or `-` is a rest, `x` a normal hit, `X` an accent and `1` through `9` increasing velocities. Spaces and bars are optional. Each cell defaults to a sixteenth note. Set `step_beats` to change the interval. The grid repeats for the length of the pattern. A lane can set a different `repeat_beats`. Use up to 128 cells and 64 hits per cycle.
 - For exact timing, replace the grid with `hits`. Give increasing beat offsets from zero. Use `repeat_beats` to repeat these events. Each event supports the existing sampler controls for pitch, velocity, reverse, gate, independent duration, note relative to a lane root, and cycle range. `from_cycle` includes its starting cycle. `until_cycle` excludes its ending cycle. Copy or adapt timing and velocities from `sample_bank` with `groove_key` and the source BPM.
 - Swing 0–1 delays offbeat sixteenths by up to 1/12 beat. Lane gain defaults to 0.7 and pan to centre. A shared choke name lets one lane stop another, as a closed hi-hat stops an open one. Avoid simultaneous hits in the same choke group.
-- The host trims the assembled pattern only if its peak exceeds 0.88. It returns the peak and number of distinct onset times. These measurements cannot tell the model how a pattern sounds against the records.
+- The host trims the assembled pattern only if its peak exceeds 0.88. It returns the peak and number of distinct onset times. These measurements cannot tell the model how a pattern sounds against the tracks.
 
 Inspect with `{"based_on":"<pattern key>"}`. To make a variation, replace whole lanes by name, remove named lanes or change the pattern settings. Every edit gets its own key. The first version stays available. The same method accepts changes to individual synthesizer fields on a patch.
 
@@ -197,4 +197,4 @@ Read `recent_master.channel_ranges` from `sample_bank`. Choose a range entirely 
 {"name":"Two layers","master_beat":124,"beats":4,"channels":[2,5]}
 ```
 
-Select `[6]` for the shared effects return. The individual deck signals include their own insert effects. The shared return can contain contributions from several records. Omitting `channels` captures the actual master. These are temporary pads. Save one to the repertoire to keep the sound after the session ends.
+Select `[6]` for the shared effects return. The individual deck signals include their own insert effects. The shared return can contain contributions from several tracks. Omitting `channels` captures the actual master. These are temporary pads. Save one to the repertoire to keep the sound after the session ends.

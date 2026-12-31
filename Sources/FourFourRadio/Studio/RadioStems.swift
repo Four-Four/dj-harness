@@ -150,7 +150,7 @@ actor RadioStems {
       if checkOnly { return status + " · HPSS split. Request again to upgrade to Demucs." }
     }
     if checkOnly { return (failed[job.id].map { "Failed · " + $0 } ?? "No stems prepared") + tag }
-    guard !Task.isCancelled else { return "Cancelled" }
+    guard !Task.isCancelled else { return "Canceled" }
     guard allowance.remaining() >= 1 else { return "Local separation allowance exhausted. Use cached stems or existing audio." }
     guard pending.count+(running == nil ? 0 : 1) < StemAllowance.capacity else {
       return "Local stem queue full. Check readiness later or use existing audio."

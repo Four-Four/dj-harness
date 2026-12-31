@@ -394,6 +394,7 @@ final class MixBus {
   }
   var queued: MixDeck? { didSet { scheduledPoints = nil } }
   private(set) var soloStart = 0.0
+  private var pairProbes = [DeckProbe](repeating:DeckProbe(),count:3)
   private var pendingFX: TransitionEffects?
   private var activeFX: TransitionEffects?
   var scheduledPoints: ScheduledMix? {
@@ -555,6 +556,7 @@ final class MixBus {
   }
   private func begin(_ p: Overlap, incoming inc: MixDeck, usingPoints: Bool) throws {
     try inc.seek(p.entry)
+    pairProbes = [DeckProbe](repeating:DeckProbe(),count:3)
     inc.channel = current?.channel == 1 ? 2 : 1
     inc.speed = p.rate
     inc.beatLock = p.beatLock
@@ -572,7 +574,7 @@ final class MixBus {
   }
   @discardableResult
   func render(into buffer: AVAudioPCMBuffer, holdForPassage: Bool = false,
-              arrivalBy cue: Double? = nil) throws -> MixDeck? {
+              arrivalBy cue: Double? = nil, capture: DeckCapture? = nil) throws -> MixDeck? {
     renderedDecks = nil
     scheduledStart = nil
     renderedLeadPeak = 0
@@ -622,6 +624,7 @@ final class MixBus {
         break
       }
       var (l, r) = try out.sample()
+      var split = false
       if let p = plan, let inc = queued {
         if p.style != .automatic {
           // Start the new record at its requested cue once the old one reaches zero.
@@ -671,6 +674,12 @@ final class MixBus {
             let left = max(0,Int(ceil((p.seconds*MixDeck.hz-Double(frame))/Double(frameStep))))
             activeFX.process(&first,&second,&extra,t:t,frame:frame,remaining:left+1)
           }
+          if frame % 8 == 0, p.beats > 0 {
+            let period = p.seconds*MixDeck.hz/Double(p.beats)
+            pairProbes[0].sample(first,vocal:nil,frame:frame,period:period)
+            pairProbes[1].sample(second,vocal:nil,frame:frame,period:period)
+            if p.loop != nil { pairProbes[2].sample(extra,vocal:nil,frame:frame,period:period) }
+          }
           if let meter = auditionMeter {
             meter.channel(first,1,at:frame)
             meter.channel(second,2,at:frame)
@@ -687,6 +696,13 @@ final class MixBus {
           peaks.x = max(peaks.x,abs(first.x),abs(first.y))
           peaks.y = max(peaks.y,abs(second.x),abs(second.y))
           peaks.z = max(peaks.z,abs(extra.x),abs(extra.y))
+          if let capture {
+            let fade = Float(fadeLength - fadeInFrames) / Float(fadeLength)
+            capture.add(first*fade,deck:out.channel,frame:i)
+            capture.add(second*fade,deck:inc.channel,frame:i)
+            if extra != .zero { capture.add(extra*fade,deck:out.channel == 3 ? 2 : 3,frame:i) }
+            split = true
+          }
           let sum = first + second + extra
           l = sum.x
           r = sum.y
@@ -707,6 +723,7 @@ final class MixBus {
       let gain = Float(0.70) * Float(fadeLength - fadeInFrames) / Float(fadeLength)
       if monitor == nil { soloPeak = max(soloPeak,max(abs(l),abs(r))*gain) }
       if fadeInFrames > 0 { fadeInFrames -= 1 }
+      if !split { capture?.add(SIMD2(l,r)*(gain/0.70),deck:out.channel,frame:i) }
       channels[0][i] = l * gain
       channels[1][i] = r * gain
       count += 1
@@ -717,7 +734,13 @@ final class MixBus {
     buffer.frameLength = UInt32(count)
     renderedLeadPeak = soloPeak / 0.70
     if var monitor {
-      for i in monitor.channels.indices { monitor.channels[i].peak = peaks[i] }
+      for i in monitor.channels.indices {
+        monitor.channels[i].peak = peaks[i]
+        if pairProbes[i].samples > 0 {
+          let id = monitor.channels[i].id
+          monitor.channels[i].reading = pairProbes[i].report(id,reacting:false,beat:monitor.beat)
+        }
+      }
       renderedDecks = monitor
     }
     // A planned overlap can still be counting down to its entry beat. Report the

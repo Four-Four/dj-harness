@@ -89,13 +89,13 @@ extension SelectionSession {
     guard listenerTurn, !opened, !hasSelection, let dj, !dj.playing, let open = dj.startOpening,
           let id = args["id"] as? String, seen.contains(id), !blocked.contains(id),
           let song = catalog.byID[id] else {
-      return "Opening unavailable. Choose a single eligible library record while stopped."
+      return "Opening unavailable. Choose a single eligible library track while stopped."
     }
     do {
       let scores = try studio.plans(args["use_passages"])
       let order = try PassageStudio.linkedOrder(scores)
       guard scores.isEmpty || (mixPoints && order.first == song.id) else {
-        throw PlayerIssue("Start with the first lead of the prepared chain and enable mix points.")
+        throw PlayerIssue("Start with the first lead of the prepared chain.")
       }
       var first = song
       if let opening = scores.first, args["start_at_cue"] as? Bool == true {

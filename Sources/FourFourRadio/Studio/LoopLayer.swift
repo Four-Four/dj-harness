@@ -13,9 +13,9 @@ struct LoopRequest: Codable, Sendable {
   let bassSwap: Range<Int>?
 
   static let brief = """
-    An optional third deck can carry a rhythm across the change or introduce a detail that belongs to neither main record. Use a distinct recording from find_loop_sources, a supplied library result or a deck. The player preserves pitch. A loop needs an automatic beat-matched overlap of at least 8 bars with a known alignment.expected_gap_ms within ±12 ms after adjustments. The Mac checks this, even on a first audition.
+    An optional third deck can carry a rhythm across the change or introduce a detail that belongs to neither main track. Use a distinct recording from find_loop_sources, a supplied library result or a deck. The player preserves pitch. A loop needs an automatic beat-matched overlap of at least 8 bars with a known alignment.expected_gap_ms within ±12 ms after adjustments. The Mac checks this, even on a first audition.
 
-    You control loop.low, loop.mid and loop.high independently (0–1). The default keeps the bass on the main records. If the drum loop has the better kick, you can give it the low end for any bars inside the loop with loop.bass_swap, e.g. {"from_bar":4,"until_bar":8}. The Mac clears both main lows, brings up the loop low, then returns to the underlying mix. Choose by ear. Set loop.level to balance the kick. With based_on you can send just the changed loop fields without id.
+    You control loop.low, loop.mid and loop.high independently (0–1). The default keeps the bass on the main tracks. If the drum loop has the better kick, you can give it the low end for any bars inside the loop with loop.bass_swap, e.g. {"from_bar":4,"until_bar":8}. The Mac clears both main lows, brings up the loop low, then returns to the underlying mix. Choose by ear. Set loop.level to balance the kick. With based_on you can send just the changed loop fields without id.
 
     Set loop.start_seconds in the third recording. Count from_bar and until_bar from bar 0 of the overlap. When adding a loop, place the clip inside its bar range using offset_seconds from the start of the mix. You can compare the same passage without the loop using based_on and remove_loop. If a loop fails verification, another passage or the original pair may work better.
     """
@@ -37,7 +37,7 @@ struct LoopRequest: Codable, Sendable {
       "level":["type":"number","minimum":0.05,"maximum":1,"description":"Overall loop gain. Default 0.25."] as Object,
       "low":band, "mid":band, "high":band,
       "bass_swap":["anyOf":[swap,["type":"null"] as Object],
-        "description":"Optional [from_bar,until_bar) within the loop, in overlap bars. Main lows yield to the loop. Loop low defaults to 1 here and is cut outside. Use null to undo the swap. Without a swap the loop EQ is independent of the main records."] as Object]
+        "description":"Optional [from_bar,until_bar) within the loop, in overlap bars. Main lows yield to the loop. Loop low defaults to 1 here and is cut outside. Use null to undo the swap. Without a swap the loop EQ is independent of the main tracks."] as Object]
     return ["type":"object","additionalProperties":false,"properties":props,
       "description":"For a new loop supply id, start_seconds, beats, from_bar and until_bar. EQ defaults to 0/0.72/1. With based_on omit id to edit only the supplied fields. The player checks for repeating attacks, grid deviations under 8 ms, a playback rate of 0.94–1.06 and a loop duration of 0.5–8 seconds at the mix tempo."]
   }

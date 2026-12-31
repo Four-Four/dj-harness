@@ -150,7 +150,7 @@ extension Diagnostics {
     let local = library.graph.continuation(from: a.id, in: library, route: .detour,
       history: [], excluded: [], count: 3)
     try require(local.map(\.id) == [b.id] && local.first?.handover == .fade,
-      "a difficult local pairing changes handover and keeps the record")
+      "a difficult local pairing changes handover and keeps the track")
     for style in [RadioHandover.fade, .cut] {
       let bus = MixBus()
       b.handover = style

@@ -10,6 +10,10 @@ import SwiftUI
   }
 
   private let writer: RadioMixRecorder
+  private let preferences: UserDefaults
+  @Published var multitrack: Bool {
+    didSet { preferences.set(multitrack,forKey:"saveStudioChannels") }
+  }
   @Published private(set) var active: URL?
   @Published private(set) var armed = false
   @Published private(set) var saving = false
@@ -23,7 +27,12 @@ import SwiftUI
       if active != nil && oldValue != library { log?.finish(success:false) }
     }
   }
-  init(_ writer: RadioMixRecorder, log: PerformanceLog? = nil) { self.writer = writer; self.log = log }
+  init(_ writer: RadioMixRecorder, log: PerformanceLog? = nil, preferences:UserDefaults = .standard) {
+    self.writer = writer
+    self.log = log
+    self.preferences = preferences
+    multitrack = preferences.bool(forKey:"saveStudioChannels")
+  }
 
   func toggle(in directory: URL? = nil) {
     if active != nil { stop() } else { start(in:directory) }
@@ -42,7 +51,7 @@ import SwiftUI
       date.locale = Locale(identifier:"en_US_POSIX")
       date.dateFormat = "yyyy-MM-dd HH.mm.ss"
       let url = folder.appendingPathComponent(RadioIdentity.folder + " \(date.string(from:Date())) \(UUID().uuidString.prefix(6)).wav")
-      log?.begin(url,library:library)
+      log?.begin(url,library:library,multitrack:multitrack)
       try writer.start(at:url,rate:MixDeck.hz,onFirstWrite:{ [weak self] in
         DispatchQueue.main.async { [weak self] in
           guard self?.active == url else { return }

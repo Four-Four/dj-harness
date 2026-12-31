@@ -67,6 +67,7 @@ private struct RecordingTimeline: View {
   let station: Station
   @ObservedObject var spending: DJSpending
   let library: URL
+  @State private var studioOpen = false
   let entry: PerformanceLog.Entry
   @State private var show: PerformanceLog.Show?
   private enum Lane { case all, handovers, levels }
@@ -101,6 +102,13 @@ private struct RecordingTimeline: View {
         HStack {
           Text(verbatim:entry.title).font(.title2.bold()).lineLimit(1).truncationMode(.middle)
           Spacer()
+          if let show, show.studio != nil {
+            Button("Studio…") { studioOpen = true }
+              .disabled(!entry.available)
+              .sheet(isPresented:$studioOpen) { StudioExport(show:show) }
+          } else if let issue = show?.studioError {
+            Label("Master only",systemImage:"exclamationmark.triangle").help(issue)
+          }
           Button {
             if let show, let url = PerformanceLog.locate(show) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             else { error = "Recording unavailable. Refresh the list." }

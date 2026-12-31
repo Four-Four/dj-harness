@@ -240,7 +240,7 @@ final class PassageIndex: @unchecked Sendable {
           if !loaded && cached { todo.append(song) }
           if Date().timeIntervalSince(last) >= 1 {
             last = Date()
-            let progress = "\(index.count) of \(songs.count) tracks · " + (cached ? "Loading" : "Analysing locally")
+            let progress = "\(index.count) of \(songs.count) tracks · " + (cached ? "Loading" : "Analyzing locally")
             await self?.update(progress)
           }
           // Yield after decoding a track. Missing and cloud-only files

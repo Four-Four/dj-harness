@@ -12,9 +12,21 @@ extension SelectionSession {
         turns.append(["role":"user","content":"Listener update during this set. Keep useful work and adapt as needed. Respond directly to any question.\n" + message])
         context["conversation"] = (context["conversation"] as? [[String:String]] ?? []) + [["role":"listener","text":message]]
       }
+      if !resumingServerTurn, !opened, round > 1, let clock = dj?.openingClock, await clock.waiting {
+        let status = await clock.status
+        turns.append(["role":"user","content":status+" If asked to play and ready, start_opening now."])
+      }
       if !resumingServerTurn, !policy.finish, (opened || dj?.playing == true),
          let inbox = dj?.inbox, await inbox.chatDue() {
         turns.append(["role":"user","content":"Station update: a minute or more without a DJ message. If the listener wants chat, share a musical detail via post_chat alongside your next tools, or cue a line for an upcoming beat. Respect quiet requests."])
+      }
+      // Ride an existing request, including long planning turns. No new
+      // wake-up, audio upload, or change to the cached station prefix.
+      if !resumingServerTurn, policy.allowed == nil, mixPoints, clipBudget >= 4,
+         let dj, !dj.spoken, review == nil, opened || dj.playing,
+         let handoff = dj.sampleBank.recent.monitor.offerLatest() {
+        let info = try Director.json(handoff)
+        turns.append(["role":"user","content":"Station update. Actual handoff available for optional review_performance with evidence_id and listen:true (4s). \(info)"])
       }
       guard let response = try await exchange(policy,fixedTools:fixedTools,audioEnabled:audioEnabled) else { continue }
       let blocks = response.blocks, previousCandidates = seen.count

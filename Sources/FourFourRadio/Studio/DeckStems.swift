@@ -15,13 +15,13 @@ struct StemMove: Codable, Equatable, Sendable {
       "properties":["stem":["type":"string","enum":StemLane.allCases.map(\.rawValue)] as Object,
                     "beat":["type":"number"],"gain":unit,"echo":unit,"reverb":unit] as Object]
     return ["type":"array","maxItems":64,"items":item,
-      "description":"On a record deck including a lead. Requires four aligned stems. Per stem, increasing passage beats. Smooth ramps from gain 1, echo/reverb 0. For initial levels set a move at the part start. Edits replace the whole array, [] clears."]
+      "description":"On a deck including a lead. Requires four aligned stems. Per stem, increasing passage beats. Smooth ramps from gain 1, echo/reverb 0. For initial levels set a move at the part start. Edits replace the whole array, [] clears."]
   }
 
   static func validate(_ part: PassageDraft.Part) throws {
     guard let list = part.stem_moves, !list.isEmpty else { return }
     guard part.stem == nil, part.sampler == nil, list.count <= 64 else {
-      throw PlayerIssue("Use up to 64 stem_moves on a record deck. Omit stem and sampler.")
+      throw PlayerIssue("Use up to 64 stem_moves on a deck. Omit stem and sampler.")
     }
     var last = [StemLane:Double]()
     for move in list {
@@ -109,6 +109,11 @@ final class DeckStems {
     for lane in lanes { LoopEdge.close(&lane.loop) }
   }
 
+  var monitorVocal = false
+  var vocal: Stereo?
+  var responseLane: StemLane? { didSet { laneIndex = responseLane.flatMap { StemLane.allCases.firstIndex(of:$0) } } }
+  private var laneIndex: Int?
+  var responseGain: Float = 1
   func mix(_ original: Stereo, frame: Int, cut: TimeStretch.Splice, loopPosition: Double?) throws -> Stereo {
     for i in 0..<4 {
       let v = lanes[i].controls.value(at:frame)
@@ -118,11 +123,14 @@ final class DeckStems {
     }
     delay = .zero
     room = .zero
+    if let index = laneIndex {
+      levels.gains[index] *= responseGain
+    }
     let common = levels.gains.min()
     var dry = original*common
     for i in 0..<4 {
       let gain = levels.gains[i]
-      guard gain != common || (gain > 0 && (levels.echo[i] > 0 || levels.room[i] > 0)) else { continue }
+      guard (monitorVocal && i == 2) || gain != common || (gain > 0 && (levels.echo[i] > 0 || levels.room[i] > 0)) else { continue }
       let lane = lanes[i]
       let x: Stereo
       if let pos = loopPosition {
@@ -130,6 +138,7 @@ final class DeckStems {
         let a = lane.loop[j], b = lane.loop[j+1 == lane.loop.count ? 0 : j+1]
         x = a + (b-a)*Float(pos-Double(j))
       } else { x = try lane.read(cut) }
+      if i == 2 { vocal = x }
       dry += x*(gain-common)
       delay += x*(gain*levels.echo[i])
       room += x*(gain*levels.room[i])

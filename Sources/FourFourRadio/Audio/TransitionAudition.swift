@@ -79,7 +79,7 @@ enum TransitionAudition {
       if let raw = args["loop"] {
         guard !removeLoop else { throw PlayerIssue("Choose a loop or remove it.") }
         guard let fields = raw as? Object else { throw PlayerIssue("Supply one loop description.") }
-        guard enabled else { throw PlayerIssue("Turn on analysed mix points to add a loop.") }
+        guard enabled else { throw PlayerIssue("This preview does not support a loop.") }
         loop = try LoopRequest(fields, revising:prior)
       } else { loop = nil }
     }

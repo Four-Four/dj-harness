@@ -12,7 +12,7 @@ struct PhraseAnswer: Codable, Equatable, Sendable {
   static var schema: Object {
     func range(_ lo: Double, _ hi: Double) -> Object { ["type":"number","minimum":lo,"maximum":hi] }
     return ["type":"object","required":["source"],"additionalProperties":false,
-      "description":"Let a non-lead layer through in gaps in a covering deck's isolated stem, or its cached vocals for a full record. Defaults 1 beat minimum, 0.125 beat fades, −38 dBFS, floor 0.",
+      "description":"Let a non-lead layer through in gaps in a covering deck's isolated stem, or its cached vocals for a full track. Defaults 1 beat minimum, 0.125 beat fades, −38 dBFS, floor 0.",
       "properties":["source":["type":"integer","minimum":1,"maximum":4] as Object,"min_beats":range(0.25,32),
         "fade_beats":range(0.015625,2),"threshold_db":range(-60,-12),"floor":TransitionFX.unit,
         "stem_set":["type":"string"]] as Object]
@@ -49,7 +49,7 @@ struct PhraseAnswer: Codable, Equatable, Sendable {
             (-60 ... -12).contains(spec.threshold_db ?? -38), (0...1).contains(spec.floor ?? 0),
             let j = clips.firstIndex(where:{ $0.part.deck == spec.source &&
               $0.part.start <= target.start && $0.part.end >= target.end }) else {
-        throw PlayerIssue("Use answer on a layer covered by one other record part. Check floor, threshold_db and gap lengths.")
+        throw PlayerIssue("Use answer on a layer covered by one other track part. Check floor, threshold_db and gap lengths.")
       }
       let key = clips[j], p = key.part
       let span = p.loop_beats ?? p.end-p.start

@@ -94,6 +94,12 @@ extension SelectionSession {
           answer = await inbox.post(message)
           posted = true
         } else { answer = "Use one message per response." }
+      case "reserve_opening":
+        if listenerTurn, !opened, let clock = dj?.openingClock, await dj?.inbox?.hasPending != true,
+           let id = args["id"] as? String, seen.contains(id), !blocked.contains(id),
+           catalog.material[id] == nil, let song = catalog.byID[id] {
+          answer = await clock.reserve(song,reason:args["reason"] as? String)
+        } else { answer = "Choose an eligible track for a stopped set." }
       case "start_opening":
         answer = try await startOpening(args,hasSelection:reply.selection != nil)
       case "read_set" where listenerTurn:

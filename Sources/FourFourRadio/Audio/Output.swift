@@ -105,6 +105,7 @@ final class Output {
     var references = [PlaybackReference]()
     var pair: RecentMix.PairStart?
     var capture: DeckCapture?
+    var delayMoves: [StudioMove] = []
   }
   private var buffers: [Scheduled] = []
   private var lastPresentation = ContinuousClock.now
@@ -667,6 +668,10 @@ final class Output {
           }
           value["presented_layers"] = head.layerDetail
           if let monitor = head.decks {
+            let signals = monitor.allParts.filter(\.active).compactMap(\.reading)
+            if !signals.isEmpty {
+              value["presented_signals"] = try? JSONSerialization.jsonObject(with:JSONEncoder().encode(signals))
+            }
             if let dub = monitor.busDub {
               value["shared_delay"] = ["feedback":dub.x,"feedback_filter":dub.y,"return_peak":monitor.busPeak]
             }
@@ -778,7 +783,7 @@ final class Output {
           }
           if let key = self.rack.waiting.first(where:{ $0.value.score.name == name })?.key {
             self.rack.cancel(key,reason:"DJ revision")
-            result = "Cancelled " + name
+            result = "Canceled " + name
           } else { result = "No such waiting passage. A playing passage cannot be recalled." }
         }
         self.publish()
@@ -854,7 +859,7 @@ final class Output {
     guard let pcm = AVAudioPCMBuffer(pcmFormat:format,frameCapacity:4096) else {
       throw PlayerIssue("Cannot allocate passage audio.")
     }
-    let capture = !mixPointsEnabled || recentMix == nil ? nil : run.makeCapture(capacity:Int(pcm.frameCapacity),lanes:active)
+    let capture = run.makeCapture(capacity:Int(pcm.frameCapacity),lanes:active)
     do { try run.render(pcm,capture:capture) }
     catch {
       // An unavailable secondary file cannot stop a healthy lead.
@@ -893,7 +898,7 @@ final class Output {
     }
     buffers.append(Scheduled(pcm:pcm,head:head,deck:leader,mixedDeck:nil,
                              events:events,chat:chat,score:run.score,
-                             references:run.references.filter { lo < $0.end && $0.end <= run.frame },capture:capture))
+                             references:run.references.filter { lo < $0.end && $0.end <= run.frame },capture:capture,delayMoves:run.delayMoves))
     if bus.current !== run.lead { bus.current = run.lead }
     if run.release?.upperBound == run.frame {
       interruptPassage("returned to lead",requeue:true)
@@ -1213,10 +1218,11 @@ final class Output {
         // Capture once at presentation. Render-ahead audio can be discarded
         // on seek or resubmitted when the output changes. Gain is downstream.
         if mixPointsEnabled {
-          recentMix?.append(played.pcm,head:played.head,score:played.score,references:played.references,pair:played.pair,capture:played.capture)
+          recentMix?.append(played.pcm,head:played.head,score:played.score,references:played.references,pair:played.pair,capture:played.score == nil ? nil : played.capture)
         }
-        recorder.append(played.pcm) { [performanceLog, head = played.head, count = Int(played.pcm.frameLength), name = played.score?.name] in
-          performanceLog.append(head,frames:count,passage:name)
+        recorder.append(played.pcm) { [performanceLog] in
+          performanceLog.append(played.head,frames:Int(played.pcm.frameLength),passage:played.score?.name,
+                                audio:played.pcm,taps:played.capture,score:played.score,moves:played.delayMoves)
         }
         audible = played.head
         reportPlay(played.deck)
@@ -1267,7 +1273,19 @@ final class Output {
     }
     let loop = bus.plan?.loop
     let fx = bus.plan?.fx
-    let incoming = try bus.render(into: pcm, holdForPassage: gap != nil, arrivalBy:incomingCue)
+    var taps: DeckCapture?
+    if let next = bus.queued, bus.plan != nil || bus.scheduledPoints != nil || deck.remaining < 40 {
+      var ids = [deck.channel:[deck.song.id]]
+      // begin() assigns the incoming channel inside render(), possibly
+      // partway through this very buffer. Its previous channel can be stale.
+      let incomingChannel = bus.plan == nil ? (deck.channel == 1 ? 2 : 1) : next.channel
+      ids[incomingChannel,default:[]].append(next.song.id)
+      if let layer = loop ?? head.schedule?.overlap.loop {
+        ids[deck.channel == 3 ? 2 : 3,default:[]].append(layer.request.id)
+      }
+      taps = DeckCapture(frames:Int(pcm.frameCapacity),credits:ids,shared:false)
+    }
+    let incoming = try bus.render(into: pcm, holdForPassage: gap != nil, arrivalBy:incomingCue,capture:taps)
     head.attachRenderedDecks(bus.renderedDecks,loop:loop ?? head.schedule?.overlap.loop)
     head.leadPeak = bus.renderedLeadPeak
     if bus.current !== deck, !rack.waiting.isEmpty {
@@ -1287,7 +1305,7 @@ final class Output {
         pair = .init(reference:ref,frame:i)
       }
       buffers.append(Scheduled(pcm: pcm, head: head, deck: deck, mixedDeck: incoming,
-                               events:events,pair:pair))
+                               events:events,pair:pair,capture:taps))
     }
     prepareNext()
   }

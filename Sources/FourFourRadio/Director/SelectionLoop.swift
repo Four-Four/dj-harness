@@ -13,8 +13,8 @@ extension SelectionSession {
         context["conversation"] = (context["conversation"] as? [[String:String]] ?? []) + [["role":"listener","text":message]]
       }
       if !resumingServerTurn, !opened, round > 1, let clock = dj?.openingClock, await clock.waiting {
-        let status = await clock.status
-        turns.append(["role":"user","content":status+" If asked to play and ready, start_opening now."])
+        let status = await clock.planningUpdate
+        turns.append(["role":"user","content":status])
       }
       if !resumingServerTurn, !policy.finish, (opened || dj?.playing == true),
          let inbox = dj?.inbox, await inbox.chatDue() {

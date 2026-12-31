@@ -9,7 +9,7 @@ extension Director {
       "join":["type":"string","enum":["beat","bar"],"description":"For inline parts after the first section. Set the initial lead cue to the first safe beat or downbeat after the previous section."] as Object
     ] as Object]
     return tool("arrange_set",
-      "Prepare 1–4 linked scores together. Each section has compose_passage parts or a prepared passage ID. The previous final lead starts the next section. schedule:true arms all together on the current queue, replacing pending scores at the same anchors only if all fit. Default drafts only.",
+      "Prepare 1–4 linked scores together. Each section has compose_passage parts or a prepared passage ID. The previous final lead starts the next section. schedule:true arms all together on the current queue, replacing pending scores at the same anchors only if all fit. Default drafts only. New sections with a large source pulse mismatch stay drafts for review. Send prepared IDs to confirm.",
       ["sections":["type":"array","minItems":1,"maxItems":4,"items":section] as Object,
        "schedule":["type":"boolean"],
        "append_ids":["type":"array","items":["type":"string"],"maxItems":DJTurn.maxTracks,
@@ -94,6 +94,7 @@ extension PassageStudio {
         var item: Object = ["passage":score.name,"bars":Double(score.draft.length)/4,
                             "anchor_seconds":score.first.cue,"next_start":score.continuation.info()]
         if !score.chatCues.isEmpty { item["chat_beats"] = score.chatCues.map(\.beat) }
+        if !score.rhythmChecks.isEmpty { item["rhythm_checks"] = score.rhythmChecks.map(\.info) }
         if !score.possibleGaps.isEmpty { item["possible_gaps"] = score.possibleGaps }
         if !score.handoffChecks.isEmpty { item["handoff_checks"] = score.handoffChecks }
         if !score.layerChecks.isEmpty { item["layer_checks"] = score.layerChecks }
@@ -109,6 +110,16 @@ extension PassageStudio {
                           "use_passages":scores.map(\.name),"arranged_bars":Double(scores.reduce(0){ $0+$1.draft.length })/4]
     if args["schedule"] as? Bool == true {
       guard let control = dj.deckControl else { throw PlayerIssue("No live decks.") }
+      // A one-call compose-and-arm would otherwise reveal the measurement
+      // only after changing playback. Keep the whole batch atomic.
+      let review = scores.indices.filter { i in
+        sections[i]["passage"] == nil && scores[i].rhythmChecks.contains { !$0.offsets.isEmpty }
+      }
+      if !review.isEmpty {
+        report["review_sections"] = review.map { $0+1 }
+        report["problem"] = "Source pulses differ. Review rhythm_checks before arming. Revise the draft or resubmit prepared passage IDs if intentional. Include any append_ids again."
+        return try Director.json(report)
+      }
       let players = try await prepareRuns(scores)
       try Task.checkCancellation()
       let receipt = await control(.armBatch(players,append:additions))

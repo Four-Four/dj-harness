@@ -74,7 +74,7 @@ enum DJToolHelp {
         """
     case "review_performance":
       return """
-        Use evidence_id alone for a recent handoff, a master warning or listener feedback. master_checks mark four seconds at at_s. rehearsal_checks compare the finished stereo master before speaker volume with the same rehearsal window. Offsets and intentional edits can explain differences. Recent observations concern specific mixes and do not set preferences.
+        Use evidence_id alone for a recent handoff, a master warning or listener feedback. master_checks mark four seconds at at_s. close_attacks counts repeated peak pairs in the master. One kick can produce both peaks. Compare sources before changing timing. rehearsal_checks compare the finished stereo master before speaker volume with the same rehearsal window. Offsets and intentional edits can explain differences. Recent observations concern specific mixes and do not set preferences.
         """ + (audio ? " Add listen:true to hear the saved moment and use clip_reports to preserve what you heard." : "")
     case "repertoire":
       return """

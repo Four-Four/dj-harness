@@ -176,6 +176,7 @@ extension DeckPassage {
       info["part"] = i+1
       return info
     }
+    if !rhythmChecks.isEmpty || !base.rhythmChecks.isEmpty { result["rhythm_checks"] = rhythmChecks.map(\.info) }
     if bpm != base.bpm { result["bpm"] = bpm }
     if bpm != base.bpm || draft.length != base.draft.length {
       result["beats"] = draft.length

@@ -102,7 +102,14 @@ extension SelectionSession {
         first.mixIntent.enterAfter = opening.first.cue
       }
       var songs = [first]
-      for lead in order.dropFirst() {
+      var following = Array(order.dropFirst())
+      if let raw = args["next_id"] {
+        guard scores.isEmpty, let next = raw as? String, next != id else {
+          throw PlayerIssue("Choose a different next_id or use prepared passages alone.")
+        }
+        following.append(next)
+      }
+      for lead in following {
         guard seen.contains(lead), !blocked.contains(lead), let next = catalog.byID[lead] else {
           throw PlayerIssue("Choose eligible library leads for the opening.")
         }

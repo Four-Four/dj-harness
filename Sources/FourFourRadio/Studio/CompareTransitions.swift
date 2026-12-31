@@ -151,6 +151,7 @@ struct TransitionComparison {
           }
           let take = try await studio.rehearsals.take(score,beat:beat.doubleValue,seconds:seconds,monitor:nil,compare:true)
           row = try await report(take)
+          if !score.rhythmChecks.isEmpty { row["rhythm_checks"] = score.rhythmChecks.map(\.info) }
           if listen {
             let ids = score.credits(beat:take.beat,seconds:seconds,monitor:nil)
             listening.append(.init(pcm:take.pcm,label:"\(score.name) · beat \(take.beat)",tracks:ids,seconds:seconds))

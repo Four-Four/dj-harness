@@ -197,6 +197,7 @@ struct DeckPassage: Sendable {
   let leads: [Int]
   let bpm: Double
   let continuation: PassageStart
+  var rhythmChecks = [RhythmCheck]()
   var fallbackFor: String?
   var chatCues: [MixChat.Cue] = []
   var beat: Double { 60/bpm }
@@ -204,8 +205,10 @@ struct DeckPassage: Sendable {
   var order: [String] { leads.map { clips[$0].song.id } }
   var summary: String { name + " · " + leads.map { clips[$0].song.title }.joined(separator:" → ") }
   var metadata: Object {
-    ["passage":name,"bpm":bpm,"lead_order":order,"beats":draft.length,
+    var data: Object = ["passage":name,"bpm":bpm,"lead_order":order,"beats":draft.length,
      "seconds":Double(draft.length)*beat,"next_start":continuation.info(),"parts":clips.map(\.info),"chat_beats":chatCues.map(\.beat)]
+    if !rhythmChecks.isEmpty { data["rhythm_checks"] = rhythmChecks.map(\.info) }
+    return data
   }
 
   /// Use the same tolerance for a stem search and the actual score. Test
@@ -373,7 +376,9 @@ struct DeckPassage: Sendable {
     var resolved = draft.parts.indices.map { pieces[$0]! }
     try Self(name:name,draft:draft,clips:resolved,leads:leads,bpm:bpm,continuation:continuation).checkDirections(songs)
     try PhraseAnswer.prepare(&resolved,draft:&draft,beat:beat,stems:stems)
-    return Self(name:name,draft:draft,clips:resolved,leads:leads,bpm:bpm,continuation:continuation)
+    var score = Self(name:name,draft:draft,clips:resolved,leads:leads,bpm:bpm,continuation:continuation)
+    if maintaining == nil { score.rhythmChecks = try score.inspectRhythm() }
+    return score
   }
 
   func checkDirections(_ songs: [String:Song]) throws {

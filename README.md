@@ -33,7 +33,7 @@ For models with known pricing, the default budget is an estimated US$2 per rolli
 
 ## Explore the project
 
-- [Architecture and technical reference](Documentation/TechnicalReference.md) · [DJ prompt](Sources/FourFourRadio/Director/DJTurn.swift) · [Tool definitions](Documentation/tool-schemas.json)
+- [Architecture and technical reference](Documentation/TechnicalReference.md) · [Example DJ prompt](Documentation/example-brief.txt) · [Tool definitions](Documentation/tool-schemas.json)
 - [Two-deck example](Documentation/TechnicalReference.md#8-worked-example-with-two-decks) · [Sampler and sequencer](Documentation/Groovebox.md)
 - [Optional stem separation](Documentation/TechnicalReference.md#optional-stem-separation) · [Recording and set review](Documentation/TechnicalReference.md#13-recording-and-performance-review) · [Run the tests](Documentation/TechnicalReference.md#16-build-test-and-extend)
 

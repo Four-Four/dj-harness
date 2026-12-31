@@ -112,7 +112,7 @@ extension Director {
         ["ids": ["type": "array", "items": prop("string"), "minItems": 1, "maxItems": 4]], ["ids"]),
       tool(
         "choose_tracks",
-        dj != nil ? "Program up to \(maximum) eligible IDs in order. From pause, start a requested set with timing now (default for replacement). Use queued to leave it paused. During playback use now only for an immediate change. Use reason for listener chat. Use reply to keep the queue." :
+        dj != nil ? "Program up to \(maximum) eligible IDs in order. From pause, start a requested set with timing now (default for replacement). Use queued to leave it paused. During playback use now only for an immediate change. Use reason for listener chat. Use reply to keep the queue. Each supplied mix_intents entry replaces that track’s directions." :
         "Choose eligible library or offered queue IDs in play order. Use timing now for an immediate listener request, otherwise queued. An empty list means no match. Give a short reason. Automatic uses the Mac’s mixer. Fade and cut avoid overlap.",
         choice, dj == nil ? ["ids", "reason", "notebook", "introductions"] : ["ids"]),
     ]
@@ -143,7 +143,7 @@ extension Director {
     if listener, dj?.playedSet != nil { t += notebookTools }
     if let dj, mixPoints {
       if listener, hasMemory, dj.recordingReview == nil {
-        t.append(tool("set_studio","Edit a finished local multitrack by recording ID from review_performance. inspect pages through sections and versions. open a section (1-based) or saved recipe into a fresh draft. save a named version from the original or a prior version. Supply start_seconds and either a prepared passage or deck and gain (0–1, 6 = shared FX). end_seconds defaults to the end. Use original times. Append at duration. No live changes. Export from Recordings.",
+        t.append(tool("set_studio","Edit a finished local multitrack by recording ID from review_performance. inspect pages through sections and versions. open a section (1-based) or saved recipe into a fresh draft. save a named version from the original or a prior version. Supply start_seconds and either a prepared passage or deck and gain (0–1, 6 = shared FX). end_seconds defaults to the end. Use original times. Append at duration. Save only at the listener's request. No live changes. Export from Recordings.",
           ["action":["type":"string","enum":["inspect","open","save"]] as Object,
            "recording":prop("string"),"section":prop("integer"),"offset":prop("integer"),"version":prop("string"),
            "recipe":prop("string"),"name":prop("string"),"start_seconds":prop("number"),"end_seconds":prop("number"),
@@ -186,6 +186,10 @@ extension Director {
                     fields,["id"]))
     }
     if playbackAudio && canSendClips { t.append(listenTool) }
+    if let dj, dj.recordingReview == nil {
+      t.append(tool("tool_help","Optional local reference for unfamiliar tools. Request up to four names together for usage, examples and edge cases. No playback or audio. You can call any tool directly.",
+        ["tools":["type":"array","minItems":1,"maxItems":DJToolHelp.limit,"items":prop("string")] as Object],["tools"]))
+    }
     if dj?.recordingReview != nil {
       t = t.filter { RecordingReview.tools.contains($0["name"] as? String ?? "") }
       t.append(tool("reply","Return the report to the listener.",["message":prop("string")],["message"]))

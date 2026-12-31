@@ -1,6 +1,6 @@
 # DJ Harness technical reference
 
-**Standalone Mac app, version 1.0, build 138**
+**Standalone Mac app, version 1.0, build 140**
 
 The [reference test](../Tests/FourFourRadioTests/ReferenceTests.swift) exports the tool definitions and example brief from the app.
 
@@ -99,11 +99,13 @@ Source — [DJTurn](../Sources/FourFourRadio/Director/DJTurn.swift), [DirectedQu
 
 ### Prompt and state
 
-The DJ brief starts with “You are the DJ for DJ Harness. Talk with the listener in your own voice.” The director appends instructions for enabled features. The catalog, listener requests, saved notes and tool results supply data. A new turn can use another provider without importing the previous provider’s signed response blocks.
+[DJBrief](../Sources/FourFourRadio/Director/DJBrief.swift) sets the musical priorities and the operating rules for the current turn. Opening, live scheduling, listening, memory and feedback instructions depend on the available capabilities and the type of request. The DJ chooses which tools to use. The catalog, listener requests, saved notes and tool results supply data. A new turn can use another provider without importing the previous provider’s signed response blocks.
 
 On the Astra API-key path, `AstraPrompt` puts the brief in a developer message. It separates collection data, set context and changing playback state into user messages. Explicit cache boundaries precede the changing state. Large track tables can use `columns` and positional `rows`. Decode each cell against the corresponding column name.
 
 A long result may include `local_result`. With hourly metering, use `read_result` with `result` to retrieve the original JSON in that turn. An identical read can refer back to the earlier result. After a context change the director sends the data again. The local store holds at most 48 results and 2 MB.
+
+Every offered function includes its description and parameters. For extra detail the DJ can call [tool_help](../Sources/FourFourRadio/Director/DJToolHelp.swift) with up to four names, for example `{"tools":["sample_bank","groovebox"]}`. The Mac returns usage notes and examples where available, or the function description for simpler tools. The lookup costs no clip seconds and has no playback effects. Its result uses context on the next model call. The DJ can request it alongside independent work or call a tool directly.
 
 ### Validation
 
@@ -351,6 +353,8 @@ Here `join` resolves B’s cue on its first safe downbeat after the preceding se
 For live playback, add `"schedule":true`. The player checks every section against the render clock, existing reservations and track order before committing the batch. If the queue ends at B, add `"append_ids":["C"]` to queue C at the same time. If a check fails, the batch leaves the old reservations and queue intact. Check the receipt. To edit an existing pending section in a later turn, use its scheduled ID as `based_on` in `compose_passage`. Schedule the revised draft to replace the pending one.
 
 ### Monitor the time available to plan
+
+The default DJ brief calls for active mixing within tracks and at transitions. During live planning, `recent_layers` summarizes up to three recent leads from completed output buffers. `played_s` gives elapsed playback under each lead. `overlap_s` counts seconds with at least two lead tracks contributing. `layer_s` measures independent parts alongside a lead, and `layer_outside_overlap_s` isolates the time with just one contributing lead. `sampler_s` measures channel 5, counting simultaneous pads once. These times can overlap. They use channel peaks above −40 dBFS per buffer and exclude protected intervals. A seek clears the summary. The DJ decides when to add a part or leave space.
 
 `deck_status.coverage` reports the remaining linked scores in bars and seconds. `continuous_bars` ends at the first stretch of free playback. `first_gap_bars` measures that stretch. `arranged_bars` sums the remaining score lengths, including scored solos. It excludes the gaps and any reserved sections beyond an unplanned handover. The Activity panel shows the arranged bars and queue count separately.
 
@@ -725,10 +729,11 @@ Source — [PassageStartTests](../Tests/FourFourRadioTests/PassageStartTests.swi
 
 ## 18. Tool index for library and turn control
 
-These 19 functions appear in a live text request with library memory, a set log and transport controls available. The mixing tools appear in section 19. The required fields come from the exported function definitions. A dash means the schema has no required top-level field. The selected operation can require additional arguments.
+These 20 functions appear in a live text request with library memory, a set log and transport controls available. The mixing tools appear in section 19. The required fields come from the exported function definitions. A dash means the schema has no required top-level field. The selected operation can require additional arguments.
 
 | Function | Required fields | Result or effect |
 | --- | --- | --- |
+| `tool_help` | `tools` | Look up details for one to four available tools on the Mac. |
 | `browse_library` | `field` | Count values in one metadata field. |
 | `list_tracks` | — | Page through compact catalog rows. |
 | `search_library` | — | Rank and page eligible recordings. |
@@ -781,6 +786,7 @@ The following functions are available with live deck control and stem preparatio
 | `review_performance` | — | Inspect a master or recording interval. |
 | `repertoire` | — | Save, inspect, annotate or recall an item. |
 | `set_studio` | `action`, `recording` | Inspect or edit a completed multitrack recording in a listener turn. |
+| `start_opening` | `id` | Start the requested set while stopped and continue planning. |
 | `reserve_opening` | `id` | Reserve a first track while stopped. A reason can request more preparation time. |
 
 ### Listening clips
@@ -793,6 +799,8 @@ The full listener request offered four more functions. `find_loop_sources` retur
 | `audition_transition` | `from`, `to`, `seconds` | Hear a pair with optional layers. |
 | `find_loop_sources` | `target_bpm` | Find loop candidates for an audition. |
 | `rehearse_passage` | `passage`, `beat`, `seconds` | Hear the combined arrangement. |
+
+The opening tools only appear for eligible listener requests while stopped. With hourly metering, `read_result` retrieves the original JSON for a compacted result using its `result` number.
 
 A separate library exploration request has its own list. It can inspect music and write notes without queue or transport control. Check the current request before reusing any call from a listener turn.
 

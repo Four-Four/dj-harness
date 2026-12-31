@@ -5,6 +5,7 @@ extension SelectionSession {
   struct ModelReply {
     let blocks: [Object]
     let paused: Bool
+    let tools: [Object]
   }
 
   struct Round {
@@ -165,7 +166,7 @@ extension SelectionSession {
     } else {
       turns.append(["role": "assistant", "content": blocks])
     }
-    return ModelReply(blocks:blocks,paused:object["stop_reason"] as? String == "pause_turn")
+    return ModelReply(blocks:blocks,paused:object["stop_reason"] as? String == "pause_turn",tools:sessionTools)
   }
 
   func toolOutput(_ call: String, _ answer: String) -> Object {

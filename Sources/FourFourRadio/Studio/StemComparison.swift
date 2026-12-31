@@ -2,10 +2,9 @@
 import AVFoundation
 
 extension StemSet {
-  static let brief = """
-    request_stems prepares music locally while you work. Use id or up to \(StemAllowance.capacity) ids. stem_worker reports the separate local processing allowance in seconds and outstanding jobs, including automatic upgrades. Cached stems remain available when the allowance runs out. Check progress with the same arguments and check_only:true. Default requests prepare the preferred_separator even if old Demucs stems exist. A full-track upgrade becomes the default for new parts once ready. Older parts stay usable during preparation. Use model "original" or stem_set "original" for the original stem service. Other choices are in separation_models. htdemucs_ft has four specialists. bs_roformer also isolates guitar, piano and other. mel_roformer separates vocals from instrumental. sam_audio extracts a described sound as a mono target. For it supply target (e.g. "the short brass stab"), start_seconds and seconds. All four accept a specific 0.1–24s window for quick sampling. Omit both times for a complete track except with sam_audio.
-    Request likely tracks together in ids. The player makes space for the batch by removing least recently used separations. Active and saved parts stay protected. On a capacity error use an existing version or request a short excerpt.
-    layer_sources lists cached stem_sets. Keep the returned stem_set with the stem name in sample_bank or a deck part. You can also use stem_set with stem_moves on a four-part set. Keep cues within its source window. compare_stems can compare versions at the same cue or different tracks and times. Set id and start_seconds globally or on each choice (use cue_seconds from layer_sources as start_seconds). Use listen:true when audio is available to hear a level-matched sequence. Very quiet results have limited boost. For example, compare two vocals with choices [{"stem":"vocals"},{"stem":"vocals","stem_set":"RETURNED_KEY"}]. Judge the sound yourself, in isolation or in the arrangement. On a small local test BS-RoFormer best retained isolated singing, speech and drums. Check synth bleed against FT. Mel can lose backing singers. SAM can miss singing entirely. Try a short concrete description and verify the result. Decide by ear when possible. Any method, including the original mix, is available to you.
+  static let toolHelp = """
+    Batch up to \(StemAllowance.capacity) ids. Reuse cached parts while local jobs run. check_only:true checks progress. The default upgrades to preferred_separator. Completed full-track upgrades become the default for new parts. Use model original for the original worker. The player evicts least recently used separations and protects active and saved parts.
+    Choose from separation_models. htdemucs_ft has four specialists. bs_roformer also separates guitar, piano and other. mel_roformer separates vocals and instrumental. Try a 0.1–24 second window with start_seconds and seconds. Omit both for a full track. sam_audio needs a window and specific target such as “short brass stab”. It returns mono. Check bleed or missing voices against the mix.
     """
 
   static func request(_ args: Object) throws -> Self? {
@@ -30,7 +29,7 @@ extension Director {
                         "stem_set":["type":"string"],"stem":["type":"string","enum":StemSet.parts+["full"]] as Object] as Object] as Object] as Object
     ]
     if audio { fields["listen"] = ["type":"boolean","description":"Send one sequence. Total clip time rounds up to the next second."] }
-    return tool("compare_stems","Compare 2–6 sources in order. Each choice needs id and start_seconds or inherits them from the top level. Use a returned stem_set with stem, omit it for the current default, use original for old stems or stem full for the source mix. Local measurements only unless listen is true.",
+    return tool("compare_stems","Compare 2–6 sources in order. Each choice needs id and start_seconds or inherits them from the top level. Use a returned stem_set with stem, omit it for the current default, use original for old stems or stem full for the source mix. Local measurements." + (audio ? " Use listen:true to hear level-matched versions." : ""),
                 fields,["choices","seconds"])
   }
 }

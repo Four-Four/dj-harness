@@ -14,7 +14,8 @@ extension SelectionSession {
     var attachments = [AudioComparison.Passage]()
   }
 
-  func dispatch(_ blocks: [Object], policy: Round, notes: String) async throws -> ToolReply {
+  func dispatch(_ response: ModelReply, policy: Round, notes: String) async throws -> ToolReply {
+    let blocks = response.blocks
     let round = policy.number, finish = policy.finish, allowed = policy.allowed
     let reply = ToolReply()
     var posted = false
@@ -87,6 +88,8 @@ extension SelectionSession {
         continue
       }
       switch recognized ? toolName : "" {
+      case "tool_help" where dj != nil:
+        answer = try DJToolHelp.lookup(args, tools: response.tools, audio: clipBudget > 0)
       case "read_result" where compact:
         answer = delivery.read(args)
       case "post_chat" where dj?.spoken == false:

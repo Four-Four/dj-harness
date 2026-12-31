@@ -12,7 +12,7 @@ struct LoopRequest: Codable, Sendable {
   let bands: SIMD3<Float>
   let bassSwap: Range<Int>?
 
-  static let brief = """
+  static let toolHelp = """
     An optional third deck can carry a rhythm across the change or introduce a detail that belongs to neither main track. Use a distinct recording from find_loop_sources, a supplied library result or a deck. The player preserves pitch. A loop needs an automatic beat-matched overlap of at least 8 bars with a known alignment.expected_gap_ms within ±12 ms after adjustments. The Mac checks this, even on a first audition.
 
     You control loop.low, loop.mid and loop.high independently (0–1). The default keeps the bass on the main tracks. If the drum loop has the better kick, you can give it the low end for any bars inside the loop with loop.bass_swap, e.g. {"from_bar":4,"until_bar":8}. The Mac clears both main lows, brings up the loop low, then returns to the underlying mix. Choose by ear. Set loop.level to balance the kick. With based_on you can send just the changed loop fields without id.

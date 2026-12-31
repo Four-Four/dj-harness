@@ -30,8 +30,18 @@ struct ReferenceTests {
       let payload = try #require(request.httpBody)
       let body = try #require(JSONSerialization.jsonObject(with:payload) as? Object)
       let brief = try AstraPayload.developer(body)
-      #expect(brief.contains("morph_to") && brief.contains("channel_ranges") && brief.contains("answer:"))
+      let sent = try #require(body["tools"] as? [Object])
+      let schema = try Director.json(sent)
+      // Same fixture was 5,692 words and 118,378 bytes in build 139. Bound
+      // both so that shifting the entire manual into schemas cannot pass.
+      #expect(brief.split(whereSeparator: \.isWhitespace).count <= 1300)
+      #expect(payload.count < 96000)
+      #expect(brief.contains("tool_help") && brief.contains("recent_layers"))
+      #expect(!brief.contains("morph_to") && !brief.contains("channel_ranges") && !brief.contains("answer:"))
+      #expect(schema.contains("morph_to") && schema.contains("channel_ranges") && schema.contains("answer"))
+      #expect(!schema.contains("SLICE_SET"))
       if let folder {
+        print("DJ reference: \(brief.split(whereSeparator: \.isWhitespace).count) words, \(brief.utf8.count) brief bytes, \(sent.count) tools, \(try Director.json(sent).utf8.count) tool bytes, \(payload.count) total request bytes")
         try (brief+"\n").write(to:folder.appendingPathComponent("example-brief.txt"),atomically:true,encoding:.utf8)
         try (json+"\n").write(to:folder.appendingPathComponent("tool-schemas.json"),atomically:true,encoding:.utf8)
       }

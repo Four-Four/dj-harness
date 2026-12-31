@@ -37,11 +37,47 @@ final class RecentMix: @unchecked Sendable {
   private var pendingPair: PairStart?
   private var continuousFrom = 0
 
+  // Summarize completed buffers only. A scheduled part, silent pad or FX tail
+  // is not evidence of layering. Channel 5 already sums its overlapping pads.
+  private struct LayerUse {
+    let id: String
+    let play: UUID?
+    var played = 0, overlap = 0, extra = 0, between = 0, sampler = 0
+
+    mutating func add(_ decks: DeckMonitor?, frames: Int) {
+      played += frames
+      guard let decks else { return }
+      var leads = 0, layer = false
+      for channel in decks.channels where channel.active && (channel.summedPeak ?? channel.peak) > 0.01 {
+        if channel.role == .layer {
+          layer = true
+          if channel.id == 5 { sampler += frames }
+        } else {
+          leads += 1
+        }
+      }
+      if leads >= 2 { overlap += frames }
+      if layer && leads > 0 {
+        extra += frames
+        if leads == 1 { between += frames }
+      }
+    }
+
+    var info: Object {
+      func seconds(_ frames: Int) -> Double { (Double(frames)*10/MixDeck.hz).rounded()/10 }
+      return ["lead":id,"played_s":seconds(played),"overlap_s":seconds(overlap),
+              "layer_s":seconds(extra),"layer_outside_overlap_s":seconds(between),"sampler_s":seconds(sampler)]
+    }
+  }
+  private var layers = [LayerUse]()
+  var recentLayers: [Object] { lock.withLock { layers }.map(\.info) }
+
   // A seek can land back in the same record. Do not splice a pre-seek
   // reference onto the next output, even if the track IDs still agree.
   func interrupt() {
     lock.withLock {
       continuousFrom = frame
+      layers.removeAll(keepingCapacity:true)
       monitor.reset()
       pendingPair = nil
       lastSpan = nil
@@ -68,6 +104,7 @@ final class RecentMix: @unchecked Sendable {
   func clear() {
     lock.withLock {
       while count > 0 { discardFirst() }
+      layers.removeAll(keepingCapacity:true)
       monitor.reset()
       verification.reset()
       pendingPair = nil
@@ -91,6 +128,13 @@ final class RecentMix: @unchecked Sendable {
     let rate = head.bpm ?? song.bpm ?? 120
     let bpm = (40...300).contains(rate) ? rate : 120
     lock.withLock {
+      if !reserved {
+        if layers.last?.id != song.id || layers.last?.play != head.playID {
+          if layers.count == 3 { layers.removeFirst() }
+          layers.append(LayerUse(id:song.id,play:head.playID))
+        }
+        layers[layers.count-1].add(head.decks,frames:Int(pcm.frameLength))
+      }
       let next = beat + Double(pcm.frameLength)*bpm/(60*MixDeck.hz)
       while count > 0 && (count == ring.count || ring[first]!.end <= next-128) { discardFirst() }
       if let score {

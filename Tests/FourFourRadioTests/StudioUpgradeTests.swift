@@ -139,8 +139,9 @@ struct StudioUpgradeTests {
     #expect(t.order == ["b"] && t.draft.length == 8 && abs(t.bpm-125) < 0.05)
     #expect(abs(t.first.cue-1.92)<0.01)
     let layer: Object = ["deck":2,"id":"a","start":2,"end":6,"cue_seconds":2,"stem":"vocals","stem_set":"original"]
-    let used = try await s.compose(["parts":[lead,layer],"if_stems_missing":plain.name],library:catalog,active:[:]) { _ in true }
+    let used = try await s.compose(["parts":[lead,layer],"if_stems_missing":plain.name,"revisit_stems":["a"]],library:catalog,active:[:]) { _ in true }
     #expect(used.name == plain.name && used.fallbackFor != nil)
+    #expect(s.drafts[plain.name]?.revisit?.ids == ["a"])
     s.drafts[t.name] = t
     await #expect(throws:PlayerIssue.self) {
       try await s.compose(["parts":[lead,layer],"if_stems_missing":t.name],library:catalog,active:[:]) { _ in true }

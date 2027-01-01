@@ -7,7 +7,7 @@ struct PassageTests {
   typealias Part = PassageDraft.Part
   typealias Move = PassageDraft.Move
 
-  func tone(_ name:String, _ hz:Double, bpm:Double = 120) throws -> Song {
+  func tone(_ name:String, _ hz:Double, bpm:Double = 120, seconds:Int = 22) throws -> Song {
     try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
     let url = root.appendingPathComponent(name+".caf")
     let fmt = try #require(AVAudioFormat(standardFormatWithSampleRate:48000,channels:2))
@@ -19,12 +19,12 @@ struct PassageTests {
       ch[0][i] = Float(0.2*sin(2*Double.pi*hz*Double(i)/48000))
       ch[1][i] = ch[0][i]*0.8
     }
-    for _ in 0..<22 { try file.write(from:block) }
+    for _ in 0..<seconds { try file.write(from:block) }
     var data = Data("PMAI".utf8)
     func put(_ value: Int,_ n: Int) {
       for j in (0..<n).reversed() { data.append(UInt8(truncatingIfNeeded:value>>(8*j))) }
     }
-    let count = Int(22*bpm/60)
+    let count = Int(Double(seconds)*bpm/60)
     put(28,4); put(52+count*8,4); put(0,16)
     data.append(contentsOf:"PQTZ".utf8)
     put(24,4); put(24+count*8,4); put(0,8); put(count,4)
@@ -33,7 +33,7 @@ struct PassageTests {
     }
     let grid = root.appendingPathComponent(name+".DAT")
     try data.write(to:grid)
-    return Song(id:name,title:name,bpm:bpm,duration:22,url:url,analysis:grid)
+    return Song(id:name,title:name,bpm:bpm,duration:Double(seconds),url:url,analysis:grid)
   }
   func library() throws -> [String:Song] {
     try ["a":tone("a",100),"b":tone("b",700),"c":tone("c",1200),"d":tone("d",4000)]

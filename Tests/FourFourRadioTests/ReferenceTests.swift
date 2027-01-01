@@ -22,7 +22,7 @@ struct ReferenceTests {
                              mixPoints:true,dj:dj,hasAuditions:true)
     let data = try JSONSerialization.data(withJSONObject:tools,options:[.prettyPrinted,.sortedKeys,.withoutEscapingSlashes])
     let json = String(decoding:data,as:UTF8.self)
-    for field in ["groove_only","answer","morph_to","channels","sample_key","transpose","check_plan","compare_stems"] {
+    for field in ["groove_only","answer","morph_to","channels","sample_key","transpose","check_plan","compare_stems","revisit_stems"] {
       #expect(json.contains("\"\(field)\""))
     }
     dj.spending = ledger

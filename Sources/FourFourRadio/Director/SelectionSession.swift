@@ -27,6 +27,7 @@ final class SelectionSession {
   var activeByID: [String:Song]
   var onDeck: [String]
   var opened = false
+  var openingSecondsLeft: Double?
   var pausedSelection: Bool
   var requested: RadioMaterial?
   var seen: Set<String>
@@ -97,7 +98,7 @@ final class SelectionSession {
     // Rotate only tied results between tracks. Page order stays fixed throughout this selection.
     let anchor = current?.id ?? history.last
     start = catalog.songs.firstIndex { $0.id == anchor }.map { $0 + 1 } ?? 0
-    studio = PassageStudio(chat:dj?.chat ?? MixChat(),bank:dj?.sampleBank ?? RadioSampleBank())
+    studio = PassageStudio(chat:dj?.chat ?? MixChat(),bank:dj?.sampleBank ?? RadioSampleBank(),jobs:dj?.stems)
   }
 
   func djLibrary() throws -> LibraryExploration.Session {

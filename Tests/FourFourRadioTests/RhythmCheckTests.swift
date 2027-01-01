@@ -96,6 +96,9 @@ struct RhythmCheckTests {
     let result = try await arrange(["parts":rows])
     #expect(armed == 0 && result["scheduled"] as? Bool == false)
     #expect(result["review_sections"] as? [Int] == [1])
+    let firstSection = try #require((result["sections"] as? [Object])?.first)
+    let leads = try #require(firstSection["lead_stems"] as? [Object])
+    #expect(!leads.isEmpty && leads.allSatisfy { $0["ready"] is Bool })
     let key = try #require((result["use_passages"] as? [String])?.first)
     let (late,_) = try await studio.perform("check_handoff",args:["passage":key,"beat":22,"seconds":2],
       dj:turn,library:Catalog(Array(songs.values)),active:songs,allowance:0,known:{ _ in true })

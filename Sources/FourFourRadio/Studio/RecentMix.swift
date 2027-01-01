@@ -43,11 +43,20 @@ final class RecentMix: @unchecked Sendable {
     let id: String
     let play: UUID?
     var played = 0, overlap = 0, extra = 0, between = 0, sampler = 0
+    var untouched = 0, streak = 0, longest = 0, loops = 0, isolated = 0, effects = 0
+    var lanes = SIMD4<Int>(repeating:0)
+
+    mutating func solo(_ plain: Bool, _ frames: Int) {
+      streak = plain ? streak+frames : 0
+      if plain { untouched += frames; longest = max(longest,streak) }
+    }
 
     mutating func add(_ decks: DeckMonitor?, frames: Int) {
       played += frames
-      guard let decks else { return }
+      guard let decks else { solo(true,frames); return }
       var leads = 0, layer = false
+      var loop = false, stem = false, fx = false, adjusted = false
+      var changed = SIMD4<Int>(repeating:0)
       for channel in decks.channels where channel.active && (channel.summedPeak ?? channel.peak) > 0.01 {
         if channel.role == .layer {
           layer = true
@@ -55,7 +64,24 @@ final class RecentMix: @unchecked Sendable {
         } else {
           leads += 1
         }
+        if channel.loop != nil { loop = true }
+        if channel.stem != nil { stem = true }
+        if abs(channel.filter) > 0.01 || channel.echo+channel.reverb > 0.01 || channel.reduction >= 0.5 { fx = true }
+        if channel.bands.min() < 0.99 || channel.bands.max() > 1.01 ||
+           abs((channel.gain ?? 1)-1) > 0.01 { adjusted = true }
+        if let levels = channel.stemLevels {
+          for i in 0..<4 {
+            let wet = levels.echo[i]+levels.room[i] > 0.01
+            if wet { fx = true }
+            if wet || levels.gains[i] < 0.99 { changed[i] = frames }
+          }
+        }
       }
+      lanes &+= changed
+      if loop { loops += frames }
+      if stem { isolated += frames }
+      if fx { effects += frames }
+      solo(leads == 1 && !layer && !loop && !stem && !fx && !adjusted && changed == .zero,frames)
       if leads >= 2 { overlap += frames }
       if layer && leads > 0 {
         extra += frames
@@ -65,8 +91,20 @@ final class RecentMix: @unchecked Sendable {
 
     var info: Object {
       func seconds(_ frames: Int) -> Double { (Double(frames)*10/MixDeck.hz).rounded()/10 }
-      return ["lead":id,"played_s":seconds(played),"overlap_s":seconds(overlap),
+      var row: Object = ["lead":id,"played_s":seconds(played),"overlap_s":seconds(overlap),
+              "untouched_s":seconds(untouched),"longest_untouched_s":seconds(longest),
               "layer_s":seconds(extra),"layer_outside_overlap_s":seconds(between),"sampler_s":seconds(sampler)]
+      if isolated > 0 { row["isolated_stem_s"] = seconds(isolated) }
+      if effects > 0 { row["fx_s"] = seconds(effects) }
+      if loops > 0 { row["loop_s"] = seconds(loops) }
+      if lanes != .zero {
+        var parts = [String:Double]()
+        for (i,lane) in StemLane.allCases.enumerated() where lanes[i] > 0 {
+          parts[lane.rawValue] = seconds(lanes[i])
+        }
+        row["stem_moves_s"] = parts
+      }
+      return row
     }
   }
   private var layers = [LayerUse]()

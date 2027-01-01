@@ -85,7 +85,9 @@ struct LivePlanningTests {
       await output.performance(action,seek:nil,origin:head,access:access)
     })
     let studio = PassageStudio()
-    let result = try await studio.arrange(["sections":try sections(),"schedule":true],dj:turn,
+    var initial = try sections()
+    initial[1]["revisit_stems"] = ["c"]
+    let result = try await studio.arrange(["sections":initial,"schedule":true],dj:turn,
       library:library,active:songs,known:{ _ in true })
     let accepted = try decode(result)
     #expect(accepted["scheduled"] as? Bool == true && accepted["arranged_bars"] as? Double == 4)
@@ -94,19 +96,43 @@ struct LivePlanningTests {
     let next = PassageStudio()
     let status = try decode(await output.performance(.status,seek:nil,origin:head))
     #expect((status["coverage"] as? Object)?["continuous_bars"] as? Double == 4)
+    let pending = try #require((status["coverage"] as? Object)?["stem_watches"] as? [Object])
+    #expect(pending.first?["passage"] as? String == ids[1])
+    #expect(pending.first?["revisit_stems"] as? [String] == ["b","c"])
+    let sectionsReady = try #require(accepted["sections"] as? [Object])
+    let leads = try #require(sectionsReady[1]["lead_stems"] as? [Object])
+    #expect(leads.compactMap { $0["id"] as? String } == ["b","c"])
+    #expect(leads.compactMap { $0["deck"] as? Int } == [1,2])
+    let compact = try await next.perform("deck_status",args:["compact":true],dj:turn,
+      library:library,active:songs,allowance:0,known:{ _ in true })
+    let pendingLeads = try #require(try decode(compact.0)["lead_stems"] as? [Object])
+    #expect(pendingLeads.filter { $0["passage"] as? String == ids[1] }.count == 2)
+    let late = try await next.perform("compose_passage",args:["based_on":ids[1],"revisit_stems":[]],
+      dj:turn,library:library,active:songs,allowance:0,known:{ _ in true })
+    let lateID = try #require(try decode(late.0)["passage"] as? String)
     let edited = try await next.perform("compose_passage",args:["based_on":ids[1],"edits":[
       ["part":1,"move":["beat":2,"low":0.4]] as Object]],dj:turn,library:library,active:songs,
       allowance:0,known:{ _ in true })
     let replacement = try #require(try decode(edited.0)["passage"] as? String)
+    #expect(try decode(edited.0)["replaces"] as? String == ids[1])
     let outcome = try await next.perform("schedule_passage",args:["passage":replacement],dj:turn,
       library:library,active:songs,allowance:0,known:{ _ in true })
     #expect(outcome.0.hasPrefix("Scheduled"))
+    let stale = try await next.perform("schedule_passage",args:["passage":lateID],dj:turn,
+      library:library,active:songs,allowance:0,known:{ _ in true })
+    #expect(stale.0.contains("pending passage or lead order changed"))
+    let rejected = try decode(await next.arrange(["sections":[["passage":lateID]],"schedule":true],
+      dj:turn,library:library,active:songs,known:{ _ in true }))
+    #expect(rejected["scheduled"] as? Bool == false)
     var bad = try sections()
     bad[1]["join"] = "impossible"
     let failure = try decode(await studio.arrange(["sections":bad,"schedule":true],dj:turn,
       library:library,active:songs,known:{ _ in true }))
     #expect(failure["failed_section"] as? Int == 2 && failure["scheduled"] as? Bool == false)
     let live = try decode(await output.performance(.status,seek:nil,origin:head))
+    let watches = try #require((live["coverage"] as? Object)?["stem_watches"] as? [Object])
+    #expect(watches.first?["passage"] as? String == replacement)
+    #expect(watches.first?["revisit_stems"] as? [String] == ["b","c"])
     #expect(Set((live["scheduled"] as? [Object] ?? []).compactMap { $0["passage"] as? String }) == [ids[0],replacement])
   }
 
@@ -305,11 +331,165 @@ struct LivePlanningTests {
 }
 
 extension LivePlanningTests {
+  @Test func openingDeadlineUsesTheVerifiedCueAndLeavesRoomForShortTracks() throws {
+    defer { try? FileManager.default.removeItem(at:fixture.root) }
+    var a = try fixture.tone("a",100), b = try fixture.tone("b",700)
+    // Use a longer source to distinguish the provisional window, the
+    // verified backup and the hard limit for an end blend.
+    let lead = try MixDeck(fixture.tone("long",100,seconds:320))
+    var hold = try #require(OpeningReservation(lead:lead,next:b))
+    #expect(hold.earliestBackup == 128 && hold.deadline == 126)
+    hold.backup = ScheduledMix(exit:240,overlap:.init(delay:0,entry:20,rate:1,seconds:64,matched:true))
+    #expect(hold.deadline == 238)
+    #expect(hold.info(at:143,rate:1)["seconds_left"] as? Double == 95)
+    a.mixIntent.exitBefore = 14
+    #expect(try OpeningReservation(lead:MixDeck(a),next:b) == nil)
+    b.handover = .cut
+    #expect(OpeningReservation(lead:lead,next:b) == nil)
+  }
+
+  @Test @MainActor func stationReleasesThePairOnReplyAndProviderFailure() async throws {
+    defer { try? FileManager.default.removeItem(at:fixture.root) }
+    let songs = try fixture.library()
+    for fails in [true,false] {
+      let domain = "opening-pair-" + UUID().uuidString
+      let defaults = try #require(UserDefaults(suiteName:domain))
+      defer { defaults.removePersistentDomain(forName:domain) }
+      defaults.set(true,forKey:"folderMode")
+      let output = RouteFixture([RouteFixture.local]).output()
+      defer { output.setPlaying(false) }
+      var director = Director(provider:.openAI,model:"gpt-6.3-astra",key:"fixture",web:false)
+      var calls = 0
+      director.transport = { request in
+        calls += 1
+        let name: String, args: Object
+        switch calls {
+        case 1: name = "list_tracks"; args = [:]
+        case 2: name = "start_opening"; args = ["id":"a","next_id":"b"]
+        case 3:
+          let body = try #require(JSONSerialization.jsonObject(with:request.httpBody!) as? Object)
+          let inputs = try #require(body["input"] as? [Object])
+          let raw = try #require(inputs.compactMap { $0["output"] as? String }.last)
+          let timing = try #require(try decode(raw)["next_start"] as? Object)
+          #expect(timing["opening_reservation"] != nil)
+          if fails { throw PlayerIssue("Failed after opening") }
+          name = "reply"; args = ["message":"Enjoy the set."]
+        case 4:
+          // One queued track triggers the normal refill in a new turn.
+          let next = try decode(await output.performance(.nextStart,seek:nil,origin:nil))
+          #expect(next["opening_reservation"] == nil)
+          name = "reply"; args = ["message":"Queue checked."]
+        default: throw PlayerIssue("Unexpected call")
+        }
+        let call: Object = ["type":"function_call","name":name,"arguments":try Director.json(args),"call_id":"pair-\(calls)"]
+        return (try JSONSerialization.data(withJSONObject:["output":[call]]),
+                HTTPURLResponse(url:request.url!,statusCode:200,httpVersion:nil,headerFields:nil)!)
+      }
+      let station = Station(defaults:defaults,output:output,directorFactory:{ director })
+      station.catalog = Catalog(Array(songs.values))
+      station.send("Play a set")
+      try await fixture.waitFor { !station.working && station.work.history.contains { $0.kind == .refill } }
+      #expect(calls == 4)
+      let request = try #require(station.work.history.first { $0.kind == .listener })
+      #expect((request.outcome == "Request failed") == fails)
+      let status = try decode(await output.performance(.status,seek:nil,origin:station.audio.head.playID))
+      #expect((status["next_start"] as? Object)?["opening_reservation"] == nil)
+      #expect(status["order"] as? [String] == ["a","b"])
+      #expect(station.audio.playing)
+      station.stopDJ()
+    }
+  }
+
+  @Test @MainActor func reservedPairCanBeRehearsedAndArmedBeforeAutomaticPlayback() async throws {
+    defer { try? FileManager.default.removeItem(at:fixture.root) }
+    let songs = try fixture.library(), a = try MixDeck(songs["a"]!)
+    let output = RouteFixture([RouteFixture.local]).output()
+    defer { output.setPlaying(false) }
+    var state = OutputState()
+    output.onChange = { state = $0 }
+    output.setMixPoints(true)
+    output.enqueue([a.song,songs["b"]!],replace:true,start:true,prepared:a,reserveOpening:true)
+    try await fixture.waitFor { state.head.incoming?.id == "b" && state.mixPoints == .reservedOpening }
+    let status = try decode(await output.performance(.status,seek:nil,origin:a.playID))
+    let start = try #require(status["next_start"] as? Object)
+    let hold = try #require(start["opening_reservation"] as? Object)
+    let remaining = try #require(hold["seconds_left"] as? Double)
+    let deadline = try #require(hold["deadline_seconds"] as? Double)
+    let rendered = try #require(status["producer_seconds"] as? Double)
+    #expect(hold["next_id"] as? String == "b")
+    #expect(abs(deadline - remaining - rendered) < 0.001)
+    #expect(deadline <= 10 && remaining > 0)
+    output.finishOpening(UUID())
+    let invalid = try DeckPassage.resolve("wrong",.init(parts:link("a","c",cue:4)),songs:songs)
+    let rejected = await output.performance(.arm(try PassagePlayer(invalid)),seek:nil,origin:a.playID)
+    #expect(rejected.hasPrefix("Rejected"))
+    let after = try decode(await output.performance(.nextStart,seek:nil,origin:a.playID))
+    #expect(after["opening_reservation"] != nil)
+    #expect(state.head.schedule == nil && state.head.mix.isEmpty)
+    let score = try DeckPassage.resolve("first",.init(parts:link("a","b",cue:4)),songs:songs)
+    let result = await output.performance(.arm(try PassagePlayer(score)),seek:nil,origin:a.playID)
+    #expect(result.hasPrefix("Scheduled"))
+    output.finishOpening(a.playID)
+    let committed = try decode(await output.performance(.nextStart,seek:nil,origin:a.playID))
+    #expect(committed["opening_reservation"] == nil)
+    try await fixture.waitFor { state.head.passage && state.head.playID == a.playID }
+    #expect(state.head.schedule == nil && state.mixPoints != .reservedOpening)
+    try await fixture.waitFor { state.head.song?.id == "b" }
+  }
+
+  @Test @MainActor func stalledTurnFallsBackWithoutAnotherModelResponse() async throws {
+    defer { try? FileManager.default.removeItem(at:fixture.root) }
+    let a = try MixDeck(fixture.tone("a",100)), b = try fixture.tone("b",700)
+    let output = RouteFixture([RouteFixture.local]).output()
+    defer { output.setPlaying(false) }
+    var state = OutputState(), held = false, gap = false
+    output.onChange = {
+      if $0.mixPoints == .reservedOpening { held = true }
+      if held && (!$0.playing || $0.head.song == nil) { gap = true }
+      state = $0
+    }
+    output.setMixPoints(true)
+    output.enqueue([a.song,b],replace:true,start:true,prepared:a,reserveOpening:true)
+    try await fixture.waitFor { held }
+    try await fixture.waitFor { !state.head.mix.isEmpty }
+    #expect(state.head.position >= 9.9)
+    #expect(state.mixPoints != .reservedOpening)
+    try await fixture.waitFor { state.head.song?.id == b.id }
+    #expect(!gap && state.message == nil)
+  }
+
+  @Test @MainActor func openingHoldDoesNotFollowASeekSkipOrReplacement() async throws {
+    defer { try? FileManager.default.removeItem(at:fixture.root) }
+    let songs = try fixture.library()
+    for change in ["seek","skip","replace","finish"] {
+      let output = RouteFixture([RouteFixture.local]).output(), a = try MixDeck(songs["a"]!)
+      defer { output.setPlaying(false) }
+      output.setMixPoints(true)
+      output.enqueue([a.song,songs["b"]!],replace:true,prepared:a,reserveOpening:true)
+      let before = try decode(await output.performance(.nextStart,seek:nil,origin:a.playID))
+      #expect(before["opening_reservation"] != nil)
+      switch change {
+      case "seek": output.seek(to:1,trackID:"a",token:UUID())
+      case "skip": output.next()
+      case "replace": output.enqueue([songs["c"]!],replace:true)
+      default: output.finishOpening(a.playID)
+      }
+      let status = try decode(await output.performance(.status,seek:nil,origin:a.playID))
+      #expect((status["next_start"] as? Object)?["opening_reservation"] == nil)
+      #expect(status["order"] as? [String] == ["a", change == "replace" ? "c" : "b"])
+    }
+  }
+
   @Test @MainActor func openingPairIsEligibleAndStillEditable() async throws {
     defer { try? FileManager.default.removeItem(at:fixture.root) }
     let songs = try fixture.library()
     var starts = [[String]]()
-    let turn = DJTurn(messages:[],playing:false,startOpening:{ queue,players in
+    @MainActor final class Clock { var seconds: Double? = 128 }
+    let clock = Clock()
+    let turn = DJTurn(messages:[],playing:false,deckControl:{ _ in
+      guard let seconds = clock.seconds else { return "{}" }
+      return #"{"opening_reservation":{"deadline_seconds":130,"seconds_left":\#(seconds)}}"#
+    },startOpening:{ queue,players in
       #expect(players.isEmpty)
       starts.append(queue.map(\.id))
       return Playhead(song:queue.first)
@@ -325,6 +505,14 @@ extension LivePlanningTests {
     }
     let result = try decode(await session.startOpening(["id":"a","next_id":"b"],hasSelection:false))
     #expect(result["queued"] as? [String] == ["b"])
+    let timing = try #require(result["next_start"] as? Object)
+    #expect((timing["opening_reservation"] as? Object)?["seconds_left"] as? Double == 128)
+    #expect(try await session.openingUpdate() == nil)
+    clock.seconds = 64
+    #expect(try await session.openingUpdate()?.contains("seconds_left") == true)
+    clock.seconds = nil
+    #expect(try await session.openingUpdate()?.contains("ended") == true)
+    #expect(try await session.openingUpdate() == nil)
     #expect(starts == [["a","b"]] && session.queued.map(\.id) == ["b"])
     #expect(session.activeByID["b"]?.id == "b")
     #expect(session.onDeck == ["a","b"])

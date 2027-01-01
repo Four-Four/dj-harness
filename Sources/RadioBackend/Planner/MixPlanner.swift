@@ -587,6 +587,17 @@ struct MixPlanner: Sendable {
                     + MixQualityPolicy.doubleHeatPlacementBonus(delta: heatLift, intent: mixEnergy), heatLift, vocals)
             }
         }
+        // Once the style fixes the exit, rank only entries that can actually
+        // pass the phrase gate. Shortening the overlap can change that set.
+        func alignedEntry(start: TimeInterval, handoff: Double, bars: Int) -> AssessedEntry? {
+            let choices = fallbackEntries(bars: bars).filter {
+                MixHandoffRules.phraseAlignmentRejection(
+                    outgoingGrid: outgoing.beatGridMap, outgoingTime: start,
+                    incomingGrid: incoming.beatGridMap, incomingTime: $0) == nil
+            }
+            return assessEntryTimes(outgoingStart: start, handoffFraction: handoff, bars: bars,
+                                    entryTimes: choices).max(by: { $0.score < $1.score })
+        }
         let assessed = assessEntryTimes(outgoingStart: start, handoffFraction: TransitionHandoff.structuralFraction,
                                         bars: bars, entryTimes: entryTimes)
         guard var entry = assessed.max(by: { $0.score < $1.score }) else {
@@ -665,13 +676,7 @@ struct MixPlanner: Sendable {
             // Re-score the incoming section against the outgoing structural
             // section we will actually use. The earlier provisional choice is
             // only for style selection and may no longer be musically suitable.
-            if let reassessed = assessEntryTimes(
-                outgoingStart: finalStart,
-                handoffFraction: bassHandoff,
-                bars: bars,
-                entryTimes: entryTimes
-            )
-                .max(by: { $0.score < $1.score }) {
+            if let reassessed = alignedEntry(start: finalStart, handoff: bassHandoff, bars: bars) {
                 entry = reassessed
             }
             vocalMode = vocalMixMode(for: entry.vocals)
@@ -739,8 +744,7 @@ struct MixPlanner: Sendable {
                   shorterStart + shorterDuration <= outgoingCompletionLimit(outgoing) + 0.001,
                   latestCompletion.map({ shorterStart + shorterDuration <= $0 + 0.001 }) != false,
                   abs(shorterStart + shorterDuration * shorterHandoff - handoffTime) <= beat * 0.55,
-                  let shorterEntry = assessEntryTimes(outgoingStart: shorterStart, handoffFraction: shorterHandoff,
-                    bars: shorter, entryTimes: fallbackEntries(bars: shorter)).max(by: { $0.score < $1.score }) else {
+                  let shorterEntry = alignedEntry(start: shorterStart, handoff: shorterHandoff, bars: shorter) else {
                 throw PlanningError.message("No eligible fallback transition: \(rule)")
             }
             if let fit = transitionGridFit(outgoing: outgoing, outgoingStart: shorterStart,

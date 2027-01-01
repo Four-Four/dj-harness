@@ -13,11 +13,16 @@ extension DeckPassage {
     return Array(Set(heard.flatMap { $0.element.sample?.cut.trackIDs ?? [$0.element.song.id] })).sorted()
   }
 
+  static let leadStemHelp = """
+    lead_stems gives each lead's deck and 1-based part. sets lists cached full-track D/B/V/I handles, preferred first. using identifies the set driving stem_moves. For another version, specify stem_set on a replacement part. HPSS is approximate. jobs lists requested sets in worker order. eta_s estimates seconds until ready including earlier jobs, or null without enough timing data. A window_only job covers a short clip. No jobs start here.
+    """
   static let toolHelp = """
+    \(leadStemHelp)
+    For example, to start the incoming lead at beat 64 with its drums and instruments, hold bass and vocals at zero, then introduce the bass over four beats and the vocal later, give that part stem_moves:[{"stem":"bass","beat":64,"gain":0},{"stem":"bass","beat":92,"gain":0},{"stem":"bass","beat":96,"gain":1},{"stem":"vocals","beat":64,"gain":0},{"stem":"vocals","beat":108,"gain":0},{"stem":"vocals","beat":112,"gain":1}]. Shape the outgoing part independently. Use passage beats, omit stem, and return the final lead to full before release.
     Keep one lead for a layer inside a track. Example parts [{"deck":1,"id":"LEAD","cue_seconds":64,"start":0,"end":32,"lead_beat":0},{"deck":3,"id":"OTHER","cue_seconds":8,"start":8,"end":24,"loop_beats":4,"moves":[{"beat":8,"low":0}]}]. Only leads occupy queue slots. Queue them in order. The last lead continues at release. next_start here follows the draft’s last lead. Use the live clock before arming.
     moves ramp in passage beats. For a drum swap use an isolated drums stem. Mute the original drums with stem_moves and restore them when the loop ends. Use moves[].low to shape the bass on each deck. Even a full cut can leave a second kick attack. rhythm_checks flags sustained open controls and large source pulse differences, including against muted original drums. Check inspect_beat in context. stem_moves like {"stem":"drums","beat":16,"gain":0} fade to the target by beat 16. Anchor the start to hold until then. Stem sends follow gain, fader and ducking before deck EQ. Shared returns use shared:true on contributors, timed echo/reverb sends and a common bus. Automate feedback and feedback_filter after closing a send. Leave time for the tail before passage end.
     Set duck on the target with source channel 1–5. For sustained vocal gaps use answer:{"source":1,"min_beats":1,"floor":0.1} on a non-lead part. One source must span it (up to 128 source beats). Reads the isolated stem or cached vocal before the fader. Check first_gaps_beats. A local response such as {"condition":"kick_conflict","source":2,"gain":0,"hold_beats":8,"ramp_beats":1} reacts during playback. Check for false triggers. Drift threshold is ms/beat. vocal_overlap needs isolated vocals or stem_moves on both. For energy_drop a backup loop can have normal_gain:0.
-    For based_on, edits use 1-based parts. move merges by beat, remove_move deletes, remove_duck clears. edits:[{"part":2,"sample_key":"PAD","transpose":2}] keeps timing and sends. replace_part changes one pad, replacing deck 5 changes them all. remove_parts drops selected non-leads. full:true alone with based_on reads the draft. Use save_as to retain it in chat. if_stems_missing can name a fallback draft with the same leads. Check the returned ID.
+    For based_on, edits use 1-based parts. move merges by beat, remove_move deletes, remove_duck clears. edits:[{"part":2,"sample_key":"PAD","transpose":2}] keeps timing and sends. replace_part changes one pad, replacing deck 5 changes them all. remove_parts drops selected non-leads. full:true alone with based_on reads the draft. Use save_as to retain it in chat. if_stems_missing names a playable fallback with the same leads. Check the returned ID. Pending parts are watched automatically. revisit_stems adds other track IDs. On stem_updates, edits with stem_moves replace that part’s entire stem automation. Rehearse before choosing whether to schedule the new ID. A late replacement cannot displace a newer mix.
     """
   static let use: Object = ["type":"array","items":["type":"string"],"maxItems":4,
     "description":"Schedule these prepared passage IDs on consecutive leads in the resulting queue. The player checks the current playhead. Do not also schedule a pair over the same leads."]
@@ -73,9 +78,9 @@ extension Director {
         excerpt,
         ["passage","beat","seconds"]),
       layerSourcesTool,
-      tool("compose_passage","Draft a solo effect, a layer or a multi-lead mix. Only lead_beat changes the main track. Use moves for EQ and sends, shared for a common bus, duck on the target, answer for gaps. Adapt a saved technique with bindings. based_on + full reads a draft. Edit by 1-based part number or replace parts by deck. replace_part keeps sibling pads. Returns next_start. No playback.",
+      tool("compose_passage","Draft a solo effect, a layer or a multi-lead mix. Only lead_beat changes the main track. Use stem_moves on either or both leads for independent drums, bass, vocals and instruments. Use moves for EQ and sends, shared for a common bus, duck on the target, answer for gaps. Adapt a saved technique with bindings. based_on + full reads a draft. Edit by 1-based part number or replace parts by deck. replace_part keeps sibling pads. Returns next_start and lead_stems with cached sets and pending jobs. No playback.",
            ["parts":DeckPassage.partsSchema,"bus":SharedFX.schema,
-            "technique":id,"bindings":TechniqueBinding.schema,"if_stems_missing":id,
+            "technique":id,"bindings":TechniqueBinding.schema,"if_stems_missing":id,"revisit_stems":StemWatch.schema,
             "save_as":["type":"string","maxLength":48,"description":"Keep a copy under this name. Replaces the same name. Latest 16 in this chat."] as Object,
             "recall":["type":"string","description":"Use a saved arrangement as base instead of based_on. May supply replacement parts or edits."],
             "remove_parts":PartMonitor.schema,"replace_part":["type":"integer","minimum":1,"maximum":24] as Object,
@@ -111,7 +116,7 @@ extension Director {
          "beats":["type":"number","minimum":0.0625,"maximum":64] as Object],["passage"]))
       var checks: Object = ["compact":["type":"boolean"]]
       if stems { checks["stem_ids"] = ["type":"array","items":id] as Object }
-      tools.append(tool("deck_status","Check next_start for earliest_cue_seconds or earliest_downbeat_seconds after scheduled music. See coverage in bars, playhead, render position, queue, scores and receipts. Refreshes scheduling IDs after a natural handover. compact omits score details and receipts."
+      tools.append(tool("deck_status","Check next_start for earliest_cue_seconds or earliest_downbeat_seconds after scheduled music. opening_reservation gives the first track's deadline_seconds and remaining seconds_left on the render clock. See coverage in bars, lead_stems, playhead, render position, queue, scores and receipts. Refreshes scheduling IDs after a natural handover. compact omits score details and receipts."
         + (stems ? " Include stem_ids to check readiness without starting jobs." : ""),checks,[]))
       tools.append(tool("schedule_passage","Arm a prepared score now on an existing queued sequence without changing transport. A replacement for the same anchor supersedes a pending score. Set cancel true to remove a pending score by ID.",
         ["passage":id,"chat_cues":MixChat.schema,"cancel":["type":"boolean"]],["passage"]))
@@ -126,9 +131,12 @@ final class PassageStudio {
   private let chat: MixChat
   let bank: RadioSampleBank
   var pads = [String:RadioSample]()
-  init(chat: MixChat = MixChat(), bank: RadioSampleBank = RadioSampleBank()) {
+  let jobs: RadioStems?
+  var pendingIDs = Set<String>()
+  init(chat: MixChat = MixChat(), bank: RadioSampleBank = RadioSampleBank(), jobs: RadioStems? = nil) {
     self.chat = chat
     self.bank = bank
+    self.jobs = jobs
   }
 
   let rehearsals = RehearsalChecks()
@@ -168,6 +176,7 @@ final class PassageStudio {
   }
 
   func compose(_ args: Object, library: Catalog, active: [String:Song], known: (String)->Bool) async throws -> DeckPassage {
+    let since = ContinuousClock.now
     if let item = args["technique"] as? String {
       guard args.keys.allSatisfy({ ["technique","bindings","full"].contains($0) }) else {
         throw PlayerIssue("Bind first, then edit the resulting draft.")
@@ -216,7 +225,7 @@ final class PassageStudio {
         }
         draft = try original.edited(edits,substitutions:padsByKey)
       } else {
-        guard args["parts"] != nil || args["remove_decks"] != nil || args["chat_cues"] != nil || args["bus"] != nil || args["save_as"] != nil || recalled != nil else {
+        guard args["parts"] != nil || args["remove_decks"] != nil || args["chat_cues"] != nil || args["bus"] != nil || args["save_as"] != nil || args["revisit_stems"] != nil || recalled != nil else {
           throw PlayerIssue("Supply edits, replacement parts or full to read the score.")
         }
         let replacement = try JSONDecoder().decode([PassageDraft.Part].self,from:JSONSerialization.data(withJSONObject:rows))
@@ -261,6 +270,15 @@ final class PassageStudio {
       }
       songs[s.id] = s
     }
+    var extras: [String]?
+    if let raw = args["revisit_stems"] {
+      guard let ids = raw as? [String], ids.count <= StemAllowance.capacity, Set(ids).count == ids.count,
+            ids.allSatisfy({ songs[$0] != nil || known($0) || sources.contains($0) }) else {
+        throw PlayerIssue("Use distinct known track IDs for additional stem notifications.")
+      }
+      extras = ids
+    }
+    let baseWatch = (args["based_on"] as? String).flatMap { drafts[$0]?.revisit }
     let key = prefix + "-\(drafts.count+1)"
     // Keep rendered versions from the previous draft when only controls
     // changed. resolve rebuilds their timing if the new anchor has a new BPM.
@@ -279,10 +297,20 @@ final class PassageStudio {
       if try await Self.prepare({ try draft.missingStems(songs) }) {
         var fallback = backup
         fallback.fallbackFor = key
+        let missing = draft.parts.filter { $0.stem != nil || $0.stem_moves?.isEmpty == false }.map(\.id)
+        fallback.watchStems(since:since,inheriting:backup.revisit,
+                            extras:Array(Set(missing + (extras ?? backup.revisit?.extras ?? []))))
+        drafts[id] = fallback
         return fallback
       }
     }
     var plan = try await Self.prepare { try DeckPassage.resolve(key,draft,songs:songs,samples:samples) }
+    if jobs != nil || baseWatch != nil || extras?.isEmpty == false {
+      plan.watchStems(since:since,inheriting:baseWatch,extras:extras)
+    }
+    if let id = args["based_on"] as? String, let base = drafts[id] {
+      plan.replaces = pendingIDs.contains(id) ? id : base.replaces
+    }
     plan.chatCues = chat.cues(args["chat_cues"],beats:draft.length)
     try Task.checkCancellation()
     if let name = args["save_as"] as? String { try bank.save(plan,as:name) }
@@ -385,6 +413,9 @@ extension PassageStudio {
         score = try await compose(args,library:library,active:active,known:known)
       }
       var details = try score.report(basedOn:base,full:full)
+      details["lead_stems"] = try await leadStems(score.leadSources)
+      details["revisit_stems"] = score.revisit?.ids
+      details["replaces"] = score.replaces
       if score.fallbackFor != nil { details["used_stem_fallback"] = true }
       if let base { details["window_check"] = try await rehearsals.verify(score,base:base) }
       let gaps = score.possibleGaps
@@ -412,8 +443,14 @@ extension PassageStudio {
       }
       let status = await control(.status)
       let compact = args["compact"] as? Bool == true
-      guard compact || checks != nil else { return (status,nil) }
+      let updates = await dj.stemUpdates?(false) ?? []
+      let layers = dj.sampleBank.recent.recentLayers
       var result = (try? JSONSerialization.jsonObject(with:Data(status.utf8)) as? Object) ?? ["status":status]
+      let leads = LeadStemSource.status(result,library:library,active:active)
+      guard compact || checks != nil || !updates.isEmpty || !layers.isEmpty || !leads.isEmpty else { return (status,nil) }
+      if !leads.isEmpty { result["lead_stems"] = try await leadStems(leads) }
+      if !updates.isEmpty { result["stem_updates"] = updates }
+      if !layers.isEmpty { result["recent_layers"] = layers }
       if compact {
         result.removeValue(forKey:"recent")
         result.removeValue(forKey:"rendering_parts")
@@ -433,7 +470,9 @@ extension PassageStudio {
       }
       let ready = try await runs([key])
       try Task.checkCancellation()
-      return (await control(.arm(ready[0])),nil)
+      let receipt = await control(.arm(ready[0]))
+      if receipt.hasPrefix("Scheduled") { pendingIDs.insert(key) }
+      return (receipt,nil)
     }
     let local = name == "check_handoff"
     guard local || name == "rehearse_passage", let score = drafts[key],

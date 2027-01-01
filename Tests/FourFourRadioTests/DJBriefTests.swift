@@ -6,12 +6,18 @@ import Testing
 struct DJBriefTests {
   // Exercise both wire formats. Lookup must not silently become a prerequisite
   // for discovery, fetch audio, or change the next request's signed prefix.
-  @MainActor @Test(arguments: Provider.allCases)
-  func helpRoundTrip(_ provider: Provider) async throws {
+  @MainActor @Test(arguments: Provider.allCases, [false,true])
+  func helpRoundTrip(_ provider: Provider, _ withStems: Bool) async throws {
     let openAI = provider == .openAI
     var engine = Director(provider:provider, model:openAI ? "gpt-6.3-astra" : "fixture", key:"fixture", web:false)
     let track = Song(id:"a",title:"Example",url:URL(fileURLWithPath:"/fixture/test.wav"))
     var firstBrief = "", firstTools = "", count = 0
+    let turn = DJTurn(messages:[],playing:true,deckControl:{ _ in "{}" },
+      stems:withStems ? RadioStems(render:{ _ in [:] },report:{ _ in }) : nil,
+      stemUpdates:{ fresh in
+        guard withStems, fresh, count == 1 else { return [] }
+        return [["passage":"pending-42","seconds_to_render":32,"ready":[["id":"a","stem_set":"original"]]]]
+      })
     engine.transport = { request in
       count += 1
       let data = try #require(request.httpBody)
@@ -32,14 +38,25 @@ struct DJBriefTests {
         }
         #expect(brief.contains("almost never simply") && brief.contains("No quotas"))
         #expect(brief.contains("tool_help") && !brief.contains("morph_to"))
-        #expect(!brief.contains("set_studio") && !brief.contains("request_stems"))
+        #expect(!brief.contains("set_studio") && brief.contains("request_stems") == withStems)
+        #expect(brief.contains("stem_updates") == withStems)
+        #expect(brief.contains("Both main decks") && brief.contains("drums, bass, vocals and instruments"))
+        #expect(!brief.contains("[] to finalize") && !encoded.contains("[] means final"))
+        #expect(encoded.contains("lead_stems"))
+        #expect(!String(decoding:data,as:UTF8.self).contains("pending-42"))
         #expect(names.contains("listen") == openAI)
         #expect(brief.contains("rehearse_passage") == openAI)
         call = "tool_help"
         args = ["tools":["groovebox","sample_bank","compose_passage","set_studio"]]
       } else {
         #expect(count == 2 && brief == firstBrief && encoded == firstTools)
-        let messages = try #require(body[openAI ? "input" : "messages"] as? [Object])
+        var messages = try #require(body[openAI ? "input" : "messages"] as? [Object])
+        if withStems {
+          let last = messages.popLast()
+          let notice = try Director.json(try #require(last))
+          #expect(notice.contains("stem_updates") && notice.contains("pending-42"))
+          #expect(notice.contains("seconds_to_render"))
+        }
         let output: String
         if openAI {
           output = try #require(messages.last?["output"] as? String)
@@ -51,6 +68,8 @@ struct DJBriefTests {
         #expect(help.count == 4)
         #expect(help["groovebox"]?.contains("morph_to") == true)
         #expect(help["compose_passage"]?.contains("answer:") == true)
+        #expect(help["compose_passage"]?.contains("eta_s") == true)
+        #expect(help["compose_passage"]?.contains("stem_moves") == true)
         #expect(help["sample_bank"]?.contains("channel_ranges") == true)
         #expect(help["sample_bank"]?.contains("hear_key") == openAI)
         #expect(help["set_studio"] == "Unavailable on this turn.")
@@ -70,7 +89,7 @@ struct DJBriefTests {
               HTTPURLResponse(url:request.url!,statusCode:200,httpVersion:nil,headerFields:nil)!)
     }
     let selection = try await engine.select(catalog:Catalog([track]),instructions:[],notes:"",history:[],
-      current:track,excluded:["a"],clipSeconds:12,mixPoints:true,dj:DJTurn(messages:[],playing:true))
+      current:track,excluded:["a"],clipSeconds:12,mixPoints:true,dj:turn)
     #expect(count == 2 && selection.replyOnly && selection.ids.isEmpty)
   }
 

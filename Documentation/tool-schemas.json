@@ -3271,7 +3271,7 @@
     "type" : "function"
   },
   {
-    "description" : "Draft a solo effect, a layer or a multi-lead mix. Only lead_beat changes the main track. Use moves for EQ and sends, shared for a common bus, duck on the target, answer for gaps. Adapt a saved technique with bindings. based_on + full reads a draft. Edit by 1-based part number or replace parts by deck. replace_part keeps sibling pads. Returns next_start. No playback.",
+    "description" : "Draft a solo effect, a layer or a multi-lead mix. Only lead_beat changes the main track. Use stem_moves on either or both leads for independent drums, bass, vocals and instruments. Use moves for EQ and sends, shared for a common bus, duck on the target, answer for gaps. Adapt a saved technique with bindings. based_on + full reads a draft. Edit by 1-based part number or replace parts by deck. replace_part keeps sibling pads. Returns next_start and lead_stems with cached sets and pending jobs. No playback.",
     "name" : "compose_passage",
     "parameters" : {
       "additionalProperties" : false,
@@ -4187,6 +4187,14 @@
           "minimum" : 1,
           "type" : "integer"
         },
+        "revisit_stems" : {
+          "description" : "Optional extra track IDs to watch. Every track in the score is watched automatically, even with []. Does not start jobs or change playback.",
+          "items" : {
+            "type" : "string"
+          },
+          "maxItems" : 12,
+          "type" : "array"
+        },
         "save_as" : {
           "description" : "Keep a copy under this name. Replaces the same name. Latest 16 in this chat.",
           "maxLength" : 48,
@@ -4396,7 +4404,7 @@
     "type" : "function"
   },
   {
-    "description" : "Prepare 1–4 linked scores together. Each section has compose_passage parts or a prepared passage ID. The previous final lead starts the next section. schedule:true arms all together on the current queue, replacing pending scores at the same anchors only if all fit. Default drafts only.",
+    "description" : "Prepare 1–4 linked scores together. Each section has compose_passage parts or a prepared passage ID. The previous final lead starts the next section. schedule:true arms all together on the current queue, replacing pending scores at the same anchors only if all fit. Default drafts only. New sections with a large source pulse mismatch stay drafts for review. Send prepared IDs to confirm.",
     "name" : "arrange_set",
     "parameters" : {
       "additionalProperties" : false,
@@ -4956,6 +4964,14 @@
               "passage" : {
                 "description" : "Reuse this prepared ID instead of supplying parts.",
                 "type" : "string"
+              },
+              "revisit_stems" : {
+                "description" : "Optional extra track IDs to watch. Every track in the score is watched automatically, even with []. Does not start jobs or change playback.",
+                "items" : {
+                  "type" : "string"
+                },
+                "maxItems" : 12,
+                "type" : "array"
               }
             },
             "type" : "object"
@@ -5058,7 +5074,7 @@
     "type" : "function"
   },
   {
-    "description" : "Check next_start for earliest_cue_seconds or earliest_downbeat_seconds after scheduled music. See coverage in bars, playhead, render position, queue, scores and receipts. Refreshes scheduling IDs after a natural handover. compact omits score details and receipts. Include stem_ids to check readiness without starting jobs.",
+    "description" : "Check next_start for earliest_cue_seconds or earliest_downbeat_seconds after scheduled music. opening_reservation gives the first track's deadline_seconds and remaining seconds_left on the render clock. See coverage in bars, lead_stems, playhead, render position, queue, scores and receipts. Refreshes scheduling IDs after a natural handover. compact omits score details and receipts. Include stem_ids to check readiness without starting jobs.",
     "name" : "deck_status",
     "parameters" : {
       "additionalProperties" : false,

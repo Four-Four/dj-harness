@@ -129,7 +129,18 @@ final class PassageRack {
   }
   @discardableResult func arm(_ run: PassagePlayer, order: [Song], current: MixDeck?, busy: Bool,
                               live: PassageStart? = nil) -> String {
+    install(run,order:order,current:current,busy:busy,live:live,prior:waiting[run.score.first.song.id])
+  }
+
+  // A rehearsal can span several turns. Validate the identity at the
+  // commit point, including when a batch is staged on a separate rack.
+  private func install(_ run: PassagePlayer, order: [Song], current: MixDeck?, busy: Bool,
+                       live: PassageStart?, prior: PassagePlayer?) -> String {
     do {
+      if let expected = run.score.replaces,
+         prior?.score.name != expected || prior?.score.order != run.score.order {
+        throw PlayerIssue("The pending passage or lead order changed. Refresh deck_status.")
+      }
       try check(run,order:order,current:current,busy:busy,live:live)
       let key = run.score.first.song.id
       guard run.frame == 0, waiting[key] != nil || waiting.count < 4 else {
@@ -166,7 +177,8 @@ final class PassageRack {
     staged.playing = playing
     staged.waiting = waiting.filter { !keys.contains($0.key) }
     for run in runs {
-      let status = staged.arm(run,order:order,current:current,busy:busy,live:live)
+      let status = staged.install(run,order:order,current:current,busy:busy,live:live,
+                                  prior:waiting[run.score.first.song.id])
       guard status.hasPrefix("Scheduled") else { throw PlayerIssue(status) }
     }
     try staged.validate(runs.map(\.score),live:live,order:order)

@@ -188,7 +188,11 @@ The player always looks for a suitable phrase for the outgoing track and a cue i
 | `use_auditions` | Select returned versions for adjacent pairs. Use at most eight IDs and one version per incoming recording. |
 | `use_passages` | Schedule up to four prepared arrangements in lead order. Avoid assigning a pair and a passage to the same handover. |
 
-The DJ aims to start within a minute and can keep planning during playback. For an intricate opening, `reserve_opening` takes an eligible track ID as a fallback. A reason requests up to three extra minutes. Only an explicit approval on the Mac extends the three-minute limit for that request. **Play now** starts the reserved track immediately. At the deadline the app starts the reserved track, or stops preparing if none was chosen. An ordinary question does not authorize playback. With `start_opening`, pass the first ID and `use_passages`. The player prepares the linked leads and starts the set. Use `start_at_cue:true` to begin at the first arranged cue. The DJ can continue planning in the same turn. The tool can replace a paused set. It is unavailable during playback.
+The DJ aims to start within a minute and can keep planning during playback. For an intricate opening, `reserve_opening` takes an eligible track ID as a fallback. A reason requests up to three extra minutes. Only an explicit approval on the Mac extends the three-minute limit for that request. **Play now** starts the reserved track immediately. At the deadline the app starts the reserved track, or stops preparing if none was chosen. An ordinary question does not authorize playback.
+
+While stopped, `start_opening` can start one track, reserve a second with `next_id`, or play a prepared chain with `use_passages`. Choose either `next_id` or `use_passages`. For a prepared chain, `start_at_cue:true` starts at the first arranged cue. The tool can replace a paused set.
+
+With `next_id`, the Mac prepares a backup transition while the DJ works on the opening pair. Check `next_start.opening_reservation.seconds_left` in `deck_status` for the time remaining on the audio render clock. The DJ can schedule an earlier transition. If the turn ends or time runs out without a scheduled mix, the Mac takes over. A short opener may leave no time for a reservation.
 
 Chat messages reach the active DJ turn at the next model request. A message arriving during the final response gets a follow-up turn. Use `/now` followed by a new direction to interrupt the current task. The play, pause and skip controls work directly.
 
@@ -422,7 +426,11 @@ Supply `answer` on a non-lead part. The source must be one part on another deck 
 
 ### Separate or reuse a source
 
-Use `layer_sources` to find material or check known IDs. `request_stems` accepts one `id` or up to 12 distinct `ids`. Set `check_only:true` to inspect readiness without starting a job. The station runs one local separation job at a time. A request can return a queue position. Wait for the required files before preparing the passage.
+Use `layer_sources` to find material or check known IDs. `request_stems` accepts one `id` or up to 12 distinct `ids`. Set `check_only:true` to inspect readiness without starting a job. The station runs one local separation job at a time. A passage can use any available audio while other stems are in the queue.
+
+`compose_passage`, `arrange_set` and `deck_status` report available four-part sets and queued jobs in `lead_stems` for each main deck. A null `eta_s` means the completion time is unknown. Pending arrangements automatically watch their tracks for new stems. Use `revisit_stems` to watch additional track IDs.
+
+When `stem_updates` reports new files, check `seconds_to_render` before revising a passage. To use the new stems, edit with `compose_passage` and `based_on`, rehearse the change and schedule the replacement. Completing a separation leaves the scheduled audio unchanged.
 
 The initial DJ context and `deck_status` with `compact:true` or a nonempty list of up to 12 `stem_ids` include `stem_worker` with `outstanding`, `capacity` and `remaining_seconds`. At most 12 station jobs can be outstanding. Duplicate requests reuse the same job. Cached results remain available when the queue is full or the hourly allowance runs out. The default allowance is 15 minutes. Settings also offers Off, 5, 30 and 60 minutes. The station charges time from job start through completion, including cache lock waits, failures and cancellation. Completed jobs count for an hour after they finish. The balance survives a chat reset and app restart. On exhaustion the station cancels active work and drops pending jobs. The batch upgrade utility runs separately.
 
@@ -786,7 +794,7 @@ The following functions are available with live deck control and stem preparatio
 | `review_performance` | — | Inspect a master or recording interval. |
 | `repertoire` | — | Save, inspect, annotate or recall an item. |
 | `set_studio` | `action`, `recording` | Inspect or edit a completed multitrack recording in a listener turn. |
-| `start_opening` | `id` | Start the requested set while stopped and continue planning. |
+| `start_opening` | `id` | Start a track, reserve an opening pair or play a prepared chain while stopped. |
 | `reserve_opening` | `id` | Reserve a first track while stopped. A reason can request more preparation time. |
 
 ### Listening clips

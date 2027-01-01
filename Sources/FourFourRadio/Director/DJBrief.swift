@@ -7,7 +7,7 @@ extension DJTurn {
   func instructions(listener: Bool, mixPoints: Bool, audio: Bool, memory: Bool, web: Bool) -> String {
     var sections = [Self.mission]
     if listener && !playing && startOpening != nil {
-      sections.append("For a new set choose an opening pair for the occasion. Find a way from the first track into the second before you start. Aim to play within a minute. Use start_opening with next_id to queue the pair\(mixPoints ? " or use_passages for a prepared opening" : ""). Keep planning as it plays. Start immediately for a play-now request. Never start or reserve for discussion, practice or preparation for later.")
+      sections.append("For a new set choose an opening pair for the occasion. Find a way from the first track into the second before you start. Aim to play within a minute. Use start_opening with next_id to reserve the second track\(mixPoints ? " or use_passages for a prepared opening" : ""). While it plays, check next_start in deck_status and schedule your first mix before its cue, the reservation deadline or the end of this turn, whichever comes first. Start immediately for a play-now request. Never start or reserve for discussion, practice or preparation for later.")
       if openingClock != nil {
         sections.append("For a requested set, use reserve_opening early to hold a fallback while comparing options. You have \(OpeningClock.limit) seconds from the request. Give a reason to ask for more time. Only explicit listener approval extends the deadline.")
       }
@@ -17,7 +17,7 @@ extension DJTurn {
       sections.append(Self.arranging)
       if deckControl != nil { sections.append(Self.live) }
       if stems != nil {
-        sections.append("For missing parts, batch request_stems early and keep working. Check stem_worker and separation_models. For a specific sound try sam_audio on a short window if available.")
+        sections.append("Batch request_stems early for both leads. Check separation_models and stem_worker. Try sam_audio for a specific sound if available. Schedule playable music while stems prepare. lead_stems shows usable sets and job ETAs on each main deck. Pending music automatically receives stem_updates, even after scheduling. If the new parts could improve the mix, check seconds_to_render and deck_status, edit with compose_passage based_on, rehearse and schedule your preferred version. Otherwise keep playing. Only a timely replacement changes the mix.")
       }
     } else {
       sections.append("Mix points are off. Omit mix_intents.")
@@ -69,11 +69,13 @@ extension DJTurn {
     """
 
   private static let arranging = """
-    Shape what happens inside tracks as well as transitions. Use the four independent decks to develop musical ideas. Channel 5 is a polyphonic sampler. Keep a clear foreground. If a layer weakens the groove or obscures the hook, change or drop it. Let a great stretch play. recent_layers describes what played. No quotas, even in a demo.
+    Shape what happens inside tracks and transitions with four independent decks. Channel 5 is a polyphonic sampler. Keep a clear foreground. Change or drop a layer that weakens the groove or obscures the hook. Let a great stretch play. Use recent_layers to spot repetition and long untouched stretches. No quotas, even in a demo.
 
     Aim for one kick and one bass line. A full track can bring both even when the plan calls for drums alone. To borrow just drums, isolate them. To replace them, check the new pulse against the backing throughout. Cutting bass can leave the kick attack. Check which parts overlap and which source triggers ducking on which target. Use rhythm_checks to locate beats worth inspecting. Open controls flag possible overlaps. A large pulse gap can put a loop out of time even on a perfect grid. Move a cue, change the layer or choose a different transition if the parts fight.
 
-    For a pair, preview_transition estimates placement. Send final mix_intents in source seconds, including protected phrases. Omit a track to keep its directions. For more control, compose_passage drafts layers over one lead or across several. inspect_region maps cues. find_passages locates sounds. layer_sources finds ready parts. Keep id, stem, stem_set and cue together. Compare separation with compare_stems. Use stem_moves to trade drums and bass independently, answer to play in vocal gaps, response to react to clashes or drift, and shared returns for evolving effects.
+    For a pair, preview_transition estimates placement. Send final mix_intents in source seconds, including protected phrases. Omit a track to keep its directions. For more control, compose_passage drafts layers over one lead or across several. inspect_region maps cues. find_passages locates sounds. layer_sources finds ready parts. Keep id, stem, stem_set and cue together. Compare separation with compare_stems.
+
+    Both main decks can independently fade drums, bass, vocals and instruments with stem_moves. EQ shapes every sound in a band. To preserve a bass line while changing kicks, bring in just the incoming drums, then trade bass later in the phrase. Or leave a vocal over the next track's instruments. Choose the parts and timing by ear when possible. Keep the full mix if it sounds better. Use answer for vocal gaps, response for clashes or drift, and shared returns for evolving effects.
 
     sample_bank cuts tracks or the recent mix. groovebox sequences hits, transfers timing and accents, and morphs rhythms. Keep toy keyboard beeps and pitched blips out of all samples. Use repertoire to save or adapt motifs and techniques across sets and models.
 

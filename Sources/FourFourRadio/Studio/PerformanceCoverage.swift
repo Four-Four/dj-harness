@@ -18,6 +18,7 @@ final class PassageAccess: @unchecked Sendable {
 }
 
 struct PerformanceCoverage: Sendable {
+  var stemWatches = [StemWindow]()
   var bars = 0.0
   var seconds = 0.0
   var firstGapBars: Double?
@@ -30,6 +31,7 @@ struct PerformanceCoverage: Sendable {
                          "continuous_bars":rounded(continuousBars),"passages":count,
                          "unconnected_passages":disconnected]
     value["first_gap_bars"] = firstGapBars.map(rounded)
+    if !stemWatches.isEmpty { value["stem_watches"] = stemWatches.map(\.info) }
     return value
   }
 }
@@ -53,21 +55,37 @@ extension PassageRack {
       next = score.continuation
     }
     guard !waiting.isEmpty else { return result }
+    var untilCue = result.seconds
     var visited = Set<String>()
     while let start = next, let run = waiting[start.id], visited.insert(start.id).inserted {
       let score = run.score
       guard score.first.cue + PassageStart.tolerance >= start.ready else { break }
       let gap = (score.first.cue-start.position)/(score.beat*4)
+      // Estimate from the render cursor. The first waiting cue can be
+      // several solo stretches and scheduled passages away.
+      untilCue += max(0,score.first.cue-start.ready)
+        + ceil(abs(start.rate-1)/MixDeck.recoveryStep)/MixDeck.hz
+      if let watch = score.revisit {
+        result.stemWatches.append(StemWindow(passage:score.name,watch:watch,seconds:untilCue))
+      }
       if score.first.cue-start.position > PassageStart.tolerance, result.firstGapBars == nil {
         result.firstGapBars = gap
       }
       let beats = Double(score.draft.length)
+      untilCue += beats*score.beat
       result.bars += beats/4
       result.seconds += beats*score.beat
       if result.firstGapBars == nil { result.continuousBars += beats/4 }
       result.count += 1
       result.disconnected -= 1
       next = score.continuation
+    }
+    if result.disconnected > 0 {
+      for run in waiting.values {
+        if let watch = run.score.revisit, !result.stemWatches.contains(where:{ $0.passage == run.score.name }) {
+          result.stemWatches.append(StemWindow(passage:run.score.name,watch:watch,seconds:nil))
+        }
+      }
     }
     return result
   }

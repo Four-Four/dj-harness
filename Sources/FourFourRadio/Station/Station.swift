@@ -42,12 +42,15 @@ private struct Journal: Codable {
   let reviews: SetReviewQueue
   lazy var stemAllowance = StemAllowance(defaults)
   private lazy var stemJobs = makeStemJobs()
+  private var stemRevisits = StemRevisits()
 
   private func makeStemJobs() -> RadioStems? {
     guard StemSeparationService.radioUsesDemucs || StemSet.Model.allCases.contains(where:\.ready) else { return nil }
     return RadioStems(allowance:stemAllowance,render: { try await StemSeparationService.prepareRadio($0) },
       completed: { [weak self] song, files in
         self?.passageScan.refreshStems(song,files:files)
+      }, ready: { [weak self] id, set in
+        self?.stemRevisits.ready(id,set:set)
       }) { [weak self] text in
       self?.work.playback(text)
     }
@@ -63,6 +66,7 @@ private struct Journal: Codable {
 
   private func resetStemJobs() {
     let previous = stemJobs
+    stemRevisits = StemRevisits()
     stemJobs = makeStemJobs()
     Task { await previous?.cancelAll() }
   }
@@ -801,15 +805,24 @@ private struct Journal: Codable {
     guard automatic, !working, !researchBudget.disabled, !work.failed,
           state.playing, let play = state.head.playID, !state.upcoming.isEmpty,
           (state.head.mix.isEmpty || state.head.passage), state.immediateTarget == nil,
-          !waitingForFirst, stagedIDs.isEmpty, caughtUpOn != play else { return }
+          !waitingForFirst, stagedIDs.isEmpty else { return }
+    // Queue refills have already had priority. Preserve any requested
+    // check-back and never start a visit on an unapproved balance.
+    let authorized = spending.metered ? spending.mayStart : researchBudget.remaining > 0
+    if authorized, !state.coverage.stemWatches.isEmpty, !catalog.songs.isEmpty,
+       scheduled.map({ $0.deadline > now() }) ?? true,
+       stemRevisits.claimVisit(state.coverage.stemWatches) {
+      plan(replace:false,visit:.stems)
+      return
+    }
+    guard caughtUpOn != play else { return }
     let newTrack = caughtUpOn != nil
     if newTrack { caughtUpOn = nil }
     if scheduled == nil, reserve.due(state.coverage,lead:play) {
       scheduleResearch(.arrange)
     }
     if scheduled == nil && (!spending.metered || newTrack) { scheduleResearch(.ongoing) }
-    guard let scheduled, scheduled.deadline <= now(),
-          spending.metered ? spending.mayStart : researchBudget.remaining > 0 else { return }
+    guard let scheduled, scheduled.deadline <= now(), authorized else { return }
     self.scheduled = nil
     plan(replace: false, visit: scheduled.task)
   }
@@ -1182,7 +1195,7 @@ private struct Journal: Codable {
     openingClock.finish()
     reviewID = nil
     if reviews.active { reviews.interrupt(self) }
-    if preserveResearch, let visit = activeVisit { scheduled = (now(), visit) }
+    if preserveResearch, let visit = activeVisit, visit != .stems { scheduled = (now(), visit) }
     if !preserveResearch { scheduled = nil }
     activeVisit = nil
     researchBudget.withdraw()
@@ -1355,6 +1368,7 @@ private struct Journal: Codable {
   }
   @MainActor private final class OpeningState {
     var head: Playhead?
+    var reservedPlay: UUID?
     var access = PassageAccess(nil)
   }
 
@@ -1420,10 +1434,12 @@ private struct Journal: Codable {
         }
         self.openingClock.finish()
         self.work.expectOpening(song.id,play:deck.playID)
+        let reservePair = songs.count == 2 && runs.isEmpty
+        if reservePair { opening.reservedPlay = deck.playID }
         await withCheckedContinuation { done in
           self.output.enqueue(songs,replace:true,start:true,prepared:deck,protectMix:true,
                               origin:play,passages:runs,passageOrigin:anchors,openFromPause:play != nil,
-                              openingDone:{ done.resume() })
+                              reserveOpening:reservePair,openingDone:{ done.resume() })
         }
         guard self.version == token, !Task.isCancelled, self.audio.head.playID == deck.playID,
               self.audio.playing, self.pauseGeneration == pauseAtRequest else { throw CancellationError() }
@@ -1478,7 +1494,13 @@ private struct Journal: Codable {
                         }
                         return await self.output.performance(command,seek:seekToken,origin:opening.head?.playID ?? play,
                                                              expected:anchors,access:opening.access)
-                      }, startOpening:startOpening, openingClock:startOpening == nil ? nil : openingClock, playbackReceipts: work.receipts, stems: stemJobs, chat: mixChat, searches: djSearches,
+                      }, startOpening:startOpening, openingClock:startOpening == nil ? nil : openingClock, playbackReceipts: work.receipts, stems: stemJobs,
+                      stemUpdates: { [weak self] fresh in
+                        guard let self, self.version == token, !Task.isCancelled, self.audio.playing,
+                              self.audio.lastSeek == seekToken, self.audio.immediateTarget == nil else { return [] }
+                        let windows = self.audio.coverage.stemWatches
+                        return self.stemRevisits.updates(windows,freshOnly:fresh)
+                      }, chat: mixChat, searches: djSearches,
                       playedSet: listenerTurn && mac ? setArchive.sets.first : nil, sampleBank: sampleBank,
                       inbox:inbox,reserveBars:reserve.target,
                       connection: voiceID == nil ? connection : nil, restartingRequest: restarting)
@@ -1502,6 +1524,9 @@ private struct Journal: Codable {
     let lastHeard = history.last?.id
     selectionTask = Task {
       defer {
+        // Queued after any accepted passage or audition on the same producer.
+        // Also runs on failure, cancellation and a reply without more tracks.
+        if let play = opening.reservedPlay { output.finishOpening(play) }
         if token == version {
           openingClock.finish()
           activeVisit = nil
@@ -1584,7 +1609,7 @@ private struct Journal: Codable {
         if let followUp = pick.followUp, automatic || !update.songs.isEmpty {
           caughtUpOn = nil
           scheduleResearch(followUp)
-        } else if visit != nil {
+        } else if visit != nil && scheduled == nil {
           if pick.caughtUp {
             caughtUpOn = head.playID
           } else if !spending.metered {

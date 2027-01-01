@@ -122,6 +122,34 @@ final class Output {
   private var placementStatus = MixPointStatus.idle
   private var auditions: [String: TransitionTake] = [:]
   private var armedPair: PlaybackReference?
+  private var opening: OpeningReservation?
+  private var heldOpening: OpeningReservation? { opening?.released == true ? nil : opening }
+
+  // A stale turn must never release a replay of the same track.
+  func finishOpening(_ play: UUID) {
+    worker.async {
+      guard self.heldOpening?.play == play else { return }
+      self.releaseOpening()
+      self.publish()
+    }
+  }
+
+  private func releaseOpening() {
+    guard let hold = heldOpening else { return }
+    // A quick reply can beat the file loader. Preserve the same automatic
+    // cue window until the planner has taken its snapshot in either order.
+    if bus.queued == nil {
+      opening?.released = true
+      return
+    }
+    opening = nil
+    if let backup = hold.backup, let lead = bus.current, lead.playID == hold.play,
+       bus.queued?.song.id == hold.next, backup.exit >= lead.position,
+       !reserved, bus.plan == nil {
+      bus.scheduledPoints = backup
+      placementStatus = backup.status
+    }
+  }
 
   // The listener can keep the queue intact while the DJ revises a future mix.
   func useAuditions(_ takes: [TransitionTake], origin: UUID?) {
@@ -165,6 +193,7 @@ final class Output {
   func setMixPoints(_ enabled: Bool) {
     worker.async {
       if enabled != self.bus.mixPointsEnabled {
+        self.opening = nil
         self.auditions.removeAll()
         self.passageGeneration = UUID()
         self.rack.clear("mix points changed")
@@ -183,6 +212,7 @@ final class Output {
   }
 
   private func clearMixPoints() {
+    opening?.backup = nil
     armedPair = nil
     placementLimit = nil
     placementTask?.cancel()
@@ -195,6 +225,13 @@ final class Output {
   }
 
   private func refreshMixPoints() {
+    if let hold = opening {
+      let next = bus.queued?.song.id ?? loading?.id ?? pending.first?.id
+      if bus.current?.playID != hold.play || next != hold.next || reserved ||
+          bus.plan != nil || auditions[hold.next] != nil {
+        opening = nil
+      }
+    }
     guard !reserved else { return }
     guard bus.plan == nil, let out = bus.current, let inc = bus.queued else {
       if bus.plan != nil, let id = bus.queued?.song.id { auditions[id] = nil }
@@ -230,9 +267,11 @@ final class Output {
     let source = out.preparation, destination = inc.preparation, incomingID = inc.song.id
     let enabled = mixPointsEnabled
     let bounds = enabled ? out.song.mixIntent.window(into: inc.song.mixIntent) : .init()
-    let window = RadioMixPlacement.Window(earliestExit:bounds.earliestExit,latestFinish:bounds.latestFinish,
+    let window = RadioMixPlacement.Window(
+      earliestExit:max(bounds.earliestExit, opening?.earliestBackup ?? 0),latestFinish:bounds.latestFinish,
       earliestEntry:bounds.earliestEntry,latestArrival:min(bounds.latestArrival,limit ?? .infinity),
       preferredBars:bounds.preferredBars)
+    if opening?.released == true { opening = nil }
     let soloStart = bus.soloStart
     let first = TimingSource(out), next = TimingSource(inc)
     let fallback = bus.fallbackStart(from: out, to: inc)
@@ -263,9 +302,13 @@ final class Output {
         if enabled { checked.overlap.fx = first.song.mixIntent.fx }
         let finished = self.worker.sync {
           guard self.placementID == id, self.bus.plan == nil, let deck = self.bus.current else { return true }
-          guard checked.exit >= deck.position else { return false }
-          self.bus.scheduledPoints = checked
-          self.placementStatus = checked.status
+          guard checked.exit >= deck.position, checked.exit >= window.earliestExit else { return false }
+          if self.opening != nil {
+            self.opening?.backup = checked
+          } else {
+            self.bus.scheduledPoints = checked
+            self.placementStatus = checked.status
+          }
           self.publish()
           return true
         }
@@ -287,7 +330,8 @@ final class Output {
                intents: [String: MixIntent] = [:], origin: UUID? = nil,
                auditions: [TransitionTake] = [], passages: [PassagePlayer] = [],
                passageOrigin: PassageOrigin? = nil, clearDirections: Bool = false,
-               openFromPause: Bool = false, openingDone: (@MainActor @Sendable () -> Void)? = nil) {
+               openFromPause: Bool = false, reserveOpening: Bool = false,
+               openingDone: (@MainActor @Sendable () -> Void)? = nil) {
     worker.async {
       // Publish the new deck identity before the model can arm a successor.
       defer { if let openingDone { DispatchQueue.main.async { openingDone() } } }
@@ -315,6 +359,7 @@ final class Output {
       let protectedBlend = protectMix && (self.bus.plan != nil || self.rack.playing != nil)
       let switchFrom = openFromPause || protectedBlend ? nil : mixNowFrom
       if clearDirections || openFromPause || switchFrom != nil {
+        self.opening = nil
         if clearDirections { self.passageGeneration = UUID() }
         self.rack.clear(clearDirections ? "station reset" : "immediate change")
         self.interruptPassage("listener request",requeue:false)
@@ -331,6 +376,12 @@ final class Output {
       // The producer may be ahead of the UI. Never redirect an in-flight blend or
       // apply a delayed reply to a different performance of the same track.
       if self.mixPointsEnabled, !intents.isEmpty, self.bus.current?.playID == origin {
+        if let hold = self.opening, let lead = self.bus.current,
+           intents[lead.song.id] != nil || intents[hold.next] != nil {
+          // An explicit exit deadline can be earlier than the standby mix.
+          self.opening = nil
+          self.clearMixPoints()
+        }
         // An explicit change can target a later exit, even before the file opens.
         for song in self.order() {
           guard let intent = intents[song.id] else { continue }
@@ -407,6 +458,10 @@ final class Output {
       var ids = Set(self.future().map(\.id))
       if let id = self.bus.current?.song.id { ids.insert(id) }
       self.pending += songs.filter { ids.insert($0.id).inserted }
+      if reserveOpening, let prepared, self.bus.current === prepared, songs.count == 2,
+         passages.isEmpty, self.mixPointsEnabled {
+        self.opening = OpeningReservation(lead:prepared,next:songs[1])
+      }
       if !samePerformance && !auditions.isEmpty {
         self.rack.log("Rejected audition · the lead changed while the DJ was choosing")
       }
@@ -470,6 +525,7 @@ final class Output {
   }
   func next() {
     worker.async {
+      self.opening = nil
       self.passageGeneration = UUID()
       self.rack.clear("skip")
       self.interruptPassage("skip",requeue:true)
@@ -486,6 +542,7 @@ final class Output {
         return
       }
       self.rack.clear("seek")
+      self.opening = nil
       self.interruptPassage("seek",requeue:true)
       // A two-deck take can still fit after a seek. Recheck its cue in prepareNext.
       let rate = self.buffers.first?.head.rate ?? deck.speed
@@ -603,7 +660,11 @@ final class Output {
   private func nextStart() -> Object? {
     guard mixPointsEnabled, !skip, immediateTarget == nil,
           let next = rack.nextStart(bus.passageStart) else { return nil }
-    return next.info(for:order().first { $0.id == next.id })
+    var info = next.info(for:order().first { $0.id == next.id })
+    if let hold = heldOpening, let lead = bus.current, lead.playID == hold.play {
+      info["opening_reservation"] = hold.info(at:lead.position,rate:lead.speed)
+    }
+    return info
   }
 
   private func liveOrigin() -> PassageOrigin {
@@ -933,6 +994,8 @@ final class Output {
     var status: MixPointStatus
     if !mixPointsEnabled || !head.mix.isEmpty {
       status = .idle
+    } else if let hold = heldOpening, head.playID == hold.play {
+      status = .reservedOpening
     } else if let source = placementSource, source.playID == head.playID,
               placementDestination?.song.id == (head.incoming ?? upcoming.first)?.id {
       status = placementStatus
@@ -1254,6 +1317,7 @@ final class Output {
   }
 
   private func renderNextBlock(on deck: MixDeck) throws {
+    if let hold = heldOpening, deck.position >= hold.deadline { releaseOpening() }
     if let queued = bus.queued, bus.plan == nil, skip || immediateTarget == queued.song.id {
       try bus.begin(prompt: true)
       skip = false

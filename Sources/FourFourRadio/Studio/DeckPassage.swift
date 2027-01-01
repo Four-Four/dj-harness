@@ -199,6 +199,8 @@ struct DeckPassage: Sendable {
   let continuation: PassageStart
   var rhythmChecks = [RhythmCheck]()
   var fallbackFor: String?
+  var revisit: StemWatch?
+  var replaces: String?
   var chatCues: [MixChat.Cue] = []
   var beat: Double { 60/bpm }
   var first: Clip { clips[leads[0]] }
@@ -208,6 +210,8 @@ struct DeckPassage: Sendable {
     var data: Object = ["passage":name,"bpm":bpm,"lead_order":order,"beats":draft.length,
      "seconds":Double(draft.length)*beat,"next_start":continuation.info(),"parts":clips.map(\.info),"chat_beats":chatCues.map(\.beat)]
     if !rhythmChecks.isEmpty { data["rhythm_checks"] = rhythmChecks.map(\.info) }
+    data["revisit_stems"] = revisit?.ids
+    data["replaces"] = replaces
     return data
   }
 

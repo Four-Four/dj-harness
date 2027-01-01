@@ -33,6 +33,30 @@ final class StemAllowance: @unchecked Sendable {
 
   func remaining(_ now: Date = Date()) -> Double { lock.withLock { available(now) } }
 
+  // Retain only device-local throughput. Window jobs have different startup
+  // costs and cannot predict the time required to separate a whole track.
+  private var rates = [String:Double]()
+  private func rate(_ model: String) -> Double? {
+    rates[model] ?? defaults?.object(forKey:"stemSecondsPerSecond.v1."+model) as? Double
+  }
+
+  func observe(_ model: String, duration: Double, elapsed: Double) {
+    guard duration.isFinite, duration > 0, elapsed.isFinite, elapsed > 0 else { return }
+    lock.withLock {
+      let sample = elapsed/duration
+      let next = rate(model).map { 0.7*$0 + 0.3*sample } ?? sample
+      rates[model] = next
+      defaults?.set(next,forKey:"stemSecondsPerSecond.v1."+model)
+    }
+  }
+
+  func estimate(_ model: String, duration: Double) -> Double? {
+    lock.withLock {
+      guard duration > 0, let rate = rate(model), rate > 0, (duration*rate).isFinite else { return nil }
+      return duration*rate
+    }
+  }
+
   func begin(_ now: Date = Date()) -> Bool {
     lock.withLock {
       guard start == nil, available(now) >= 1 else { return false }

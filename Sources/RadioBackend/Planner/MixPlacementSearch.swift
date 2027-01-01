@@ -356,6 +356,9 @@ extension MixPlanner {
         // Only render-predict the strongest metadata candidates. This keeps
         // planning bounded while ensuring the winner is the best *combined*
         // overlap, not merely the best pair of isolated phrase labels.
+        // Off-phrase pairs cannot pass audition. They must not consume the
+        // limited audition slots or bias the wait penalty against later cues.
+        MixHandoffRules.retainAligned(&placements, outgoing: outgoing.beatGridMap, incoming: incoming.beatGridMap)
         var earliestOpportunity = placements.map(\.start).min() ?? earliest
         func placementRank(_ placement: MusicalPlacement) -> Double {
             placement.score
@@ -667,6 +670,7 @@ extension MixPlanner {
             }
         }
 
+        MixHandoffRules.retainAligned(&placements, outgoing: outgoing.beatGridMap, incoming: incoming.beatGridMap)
         var earliestOpportunity = placements.map(\.start).min() ?? earliest
         func energyRank(_ placement: MusicalPlacement) -> Double {
             placement.score + MixQualityPolicy.doubleHeatPlacementBonus(delta: placement.heatLift, intent: mixEnergy)

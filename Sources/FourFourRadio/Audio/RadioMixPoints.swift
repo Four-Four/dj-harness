@@ -67,7 +67,7 @@ actor RadioTrackPreparation {
 }
 
 enum MixPointStatus: Equatable {
-  case idle, searching, endBlend
+  case idle, searching, endBlend, reservedOpening
   case ready(exit: Double, entry: Double, bars: Int)
   case bounded(exit: Double, entry: Double, late: Bool)
 
@@ -78,6 +78,7 @@ enum MixPointStatus: Equatable {
   func label(at position: Double, compact: Bool = false) -> String? {
     switch self {
     case .idle: nil
+    case .reservedOpening: "Planning first mix…"
     case .searching: "Finding mix points…"
     case .endBlend: "End blend"
     case let .bounded(exit, _, _): "Short · Out in " + radioTime(ceil(max(0, exit - position)))
@@ -89,6 +90,7 @@ enum MixPointStatus: Equatable {
   var help: String {
     switch self {
     case .idle: ""
+    case .reservedOpening: "The DJ has reserved the next track and can still arrange the first transition."
     case .searching: "Choosing an exit and entry for this pair."
     case .endBlend: "No suitable phrase overlap was found. Playback will blend near the end."
     case let .bounded(exit, entry, late):

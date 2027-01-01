@@ -29,6 +29,24 @@ enum MixHandoffRules {
               MeterMixPolicy.hasReliableMeter(incomingGrid),
               let outgoingGrid, let incomingGrid,
               outgoingTime.isFinite, incomingTime.isFinite else { return nil }
+        guard let shortest = phraseOffset(outgoingGrid, outgoingTime, incomingGrid, incomingTime) else {
+            return "phrase alignment gate: an automatic cue point is not on a bar boundary"
+        }
+        guard shortest != 0 else { return nil }
+        return "phrase alignment gate: cue points differ by \(shortest) bar\(shortest == 1 ? "" : "s") on the 16-bar phrase cycle"
+    }
+
+    // Validate both complete grids once per search, not for every cue pair.
+    // Keep the final eligibility check independent of candidate generation.
+    static func retainAligned(_ placements: inout [MixPlanner.MusicalPlacement],
+                              outgoing: BeatGridMap?, incoming: BeatGridMap?) {
+        guard let outgoing, let incoming, MeterMixPolicy.hasReliableMeter(outgoing),
+              MeterMixPolicy.hasReliableMeter(incoming) else { return }
+        placements.removeAll { phraseOffset(outgoing, $0.start, incoming, $0.entry) != 0 }
+    }
+
+    private static func phraseOffset(_ outgoingGrid: BeatGridMap, _ outgoingTime: Double,
+                                     _ incomingGrid: BeatGridMap, _ incomingTime: Double) -> Int? {
         let toleranceBars = 0.55 / 4.0
         func barOrdinal(_ grid: BeatGridMap, _ time: Double) -> Int? {
             let coordinate = (grid.beat(at: time) - Double(grid.downbeatBeatIndex)) / 4
@@ -38,15 +56,11 @@ enum MixHandoffRules {
             return Int(rounded)
         }
         guard let outgoingBar = barOrdinal(outgoingGrid, outgoingTime),
-              let incomingBar = barOrdinal(incomingGrid, incomingTime) else {
-            return "phrase alignment gate: an automatic cue point is not on a bar boundary"
-        }
+              let incomingBar = barOrdinal(incomingGrid, incomingTime) else { return nil }
         let phraseBars = 16
         func residue(_ bar: Int) -> Int { (bar % phraseBars + phraseBars) % phraseBars }
         let displacement = (residue(incomingBar) - residue(outgoingBar) + phraseBars) % phraseBars
-        guard displacement != 0 else { return nil }
-        let shortest = min(displacement, phraseBars - displacement)
-        return "phrase alignment gate: cue points differ by \(shortest) bar\(shortest == 1 ? "" : "s") on the 16-bar phrase cycle"
+        return min(displacement, phraseBars - displacement)
     }
 
     /// Same rule over an already merged event timeline (`MixPlanningDeck.mergedPhraseEvents`).

@@ -16,9 +16,18 @@ extension SelectionSession {
         let status = await clock.planningUpdate
         turns.append(["role":"user","content":status])
       }
+      if !resumingServerTurn, let update = try await openingUpdate() {
+        turns.append(["role":"user","content":update])
+      }
       if !resumingServerTurn, !policy.finish, (opened || dj?.playing == true),
          let inbox = dj?.inbox, await inbox.chatDue() {
         turns.append(["role":"user","content":"Station update: a minute or more without a DJ message. If the listener wants chat, share a musical detail via post_chat alongside your next tools, or cue a line for an upcoming beat. Respect quiet requests."])
+      }
+      if !resumingServerTurn, policy.allowed == nil, mixPoints, let dj, !dj.spoken,
+         review == nil, opened || dj.playing,
+         let updates = await dj.stemUpdates?(true), !updates.isEmpty {
+        let info = try Director.json(updates)
+        turns.append(["role":"user","content":"Station update. New stems for pending music. stem_updates \(info)"])
       }
       // Ride an existing request, including long planning turns. No new
       // wake-up, audio upload, or change to the cached station prefix.

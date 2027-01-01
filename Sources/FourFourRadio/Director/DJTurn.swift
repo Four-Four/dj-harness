@@ -19,6 +19,7 @@ struct DJTurn: Sendable {
   var openingClock: OpeningClock?
   var playbackReceipts: [String] = []
   var stems: RadioStems?
+  var stemUpdates: (@MainActor @Sendable (_ freshOnly: Bool) -> [Object])?
   var chat = MixChat()
   var searches = DJSearchSets()
   var playedSet: PlayedSet?
@@ -39,6 +40,9 @@ struct DJTurn: Sendable {
 
     static let arrange = FollowUp(seconds: 0, purpose:
       "Prepared arrangements are running low. Check deck_status and plan the next passage, including what to do between transitions. Set plan_ahead_bars to 0 when finished.")
+
+    static let stems = FollowUp(seconds: 0, purpose:
+      "New stems are ready. Check stem_updates and the time left. Would independent stem_moves on either main deck improve this mix? Keep the scheduled version if it works better.")
 
     static let ongoing = FollowUp(seconds: 0, purpose:
       "Check the set first, including opportunities to layer within a track. When it is ready, explore overlooked parts of the collection and research musical connections for future sets.")

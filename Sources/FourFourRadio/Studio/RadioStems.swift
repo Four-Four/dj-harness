@@ -11,15 +11,51 @@ actor RadioStems {
   private let preferred: StemSet?
   private let lookup: Lookup
   private let completed: @MainActor @Sendable (Song,[String:URL]) -> Void
+  private let ready: @MainActor @Sendable (String,StemSet?) -> Void
   private let report: @MainActor @Sendable (String) -> Void
   private struct Job {
     let song: Song
     let set: StemSet?
     var id: String { song.id + "/" + (set?.key ?? "default") }
     var label: String { self.set.map { $0.model.rawValue + " · " } ?? "" }
+    var model: String { self.set?.model.rawValue ?? "original" }
   }
   private var pending: [Job] = []
   private var running: Job?
+  private var started: ContinuousClock.Instant?
+
+  // Include all earlier jobs, even if they belong to a different arrangement.
+  // Never report the allowance (worker time left) as an ETA.
+  func queueForecast() -> [String:[Object]] {
+    let age = started.map { start -> Double in
+      let t = start.duration(to:.now).components
+      return Double(t.seconds) + Double(t.attoseconds)/1e18
+    } ?? 0
+    var queue = pending
+    if let running { queue.insert(running,at:0) }
+    var report = [String:[Object]]()
+    var elapsed: Double? = 0
+    let balance = allowance.remaining()
+    for (index,job) in queue.enumerated() {
+      let active = running?.id == job.id
+      var row: Object = ["state":active ? "running" : "queued","position":index+1,
+                         "stem_set":job.set?.key ?? "original"]
+      if job.set?.start != nil { row["window_only"] = true }
+      if job.set?.start == nil, let before = elapsed,
+         let cost = allowance.estimate(job.model,duration:job.song.duration),
+         cost > (active ? age : 0) {
+        let eta = before + cost - (active ? age : 0)
+        elapsed = eta
+        row["eta_s"] = ceil(eta)
+        if eta > balance { row["allowance_at_risk"] = true }
+      } else {
+        elapsed = nil
+        row["eta_s"] = NSNull()
+      }
+      report[job.song.id,default:[]].append(row)
+    }
+    return report
+  }
   private var playback = [URL]()
   private var requested = [URL]()
   private func remember(_ url: URL) {
@@ -59,12 +95,14 @@ actor RadioStems {
        preferred: StemSet? = StemSet.automatic, allowance: StemAllowance = StemAllowance(),
        render: @escaping Render,
        completed: @escaping @MainActor @Sendable (Song,[String:URL]) -> Void = { _,_ in },
+       ready: @escaping @MainActor @Sendable (String,StemSet?) -> Void = { _,_ in },
        report: @escaping @MainActor @Sendable (String) -> Void) {
     self.allowance = allowance
     self.preferred = preferred
     self.render = render
     self.lookup = lookup
     self.completed = completed
+    self.ready = ready
     self.report = report
   }
 
@@ -169,6 +207,8 @@ actor RadioStems {
     while generation == ticket, !pending.isEmpty, !Task.isCancelled {
       let job = pending.removeFirst()
       running = job
+      let start = ContinuousClock.now
+      started = start
       let name = job.label + String(job.song.title.prefix(120))
       await report("Separating · " + name)
       let batch = StemBudget.Batch(upcoming:pending.compactMap { job in
@@ -201,6 +241,9 @@ actor RadioStems {
       }
       guard generation == ticket, !Task.isCancelled else { return }
       if ok, job.set?.start == nil {
+        let time = start.duration(to:.now).components
+        allowance.observe(job.model,duration:job.song.duration,
+                          elapsed:Double(time.seconds) + Double(time.attoseconds)/1e18)
         let files = StemSet.best(job.song.url)?.files ?? lookup(job.song.url)
         await completed(job.song,files)
         guard generation == ticket, !Task.isCancelled else { return }
@@ -208,6 +251,10 @@ actor RadioStems {
       if !ok { failed[job.id] = reason }
       else if job.set != nil { shortage = nil }
       running = nil
+      if ok {
+        await ready(job.song.id, job.set)
+        guard generation == ticket, !Task.isCancelled else { return }
+      }
       await report((ok ? "Stems ready · " : "Stem separation failed · ") + name + (ok ? "" : " · " + reason))
     }
     if generation == ticket { task = nil }

@@ -5,7 +5,7 @@ extension Director {
   var arrangeTool: Object {
     let section: Object = ["type":"object","additionalProperties":false,"properties":[
       "passage":["type":"string","description":"Reuse this prepared ID instead of supplying parts."],
-      "parts":DeckPassage.partsSchema,"bus":SharedFX.schema,"chat_cues":MixChat.schema,
+      "parts":DeckPassage.partsSchema,"bus":SharedFX.schema,"chat_cues":MixChat.schema,"revisit_stems":StemWatch.schema,
       "join":["type":"string","enum":["beat","bar"],"description":"For inline parts after the first section. Set the initial lead cue to the first safe beat or downbeat after the previous section."] as Object
     ] as Object]
     return tool("arrange_set",
@@ -26,6 +26,7 @@ extension PassageStudio {
     let message = await control(.queuedScore(snapshot))
     guard let score = snapshot.score else { throw PlayerIssue(message) }
     drafts[id] = score
+    pendingIDs.insert(id)
     sources.formUnion(score.clips.map { $0.song.id })
   }
 
@@ -74,7 +75,7 @@ extension PassageStudio {
           guard let prepared = drafts[id] else { throw PlayerIssue("Unknown draft ID.") }
           score = prepared
         } else {
-          guard Set(section.keys).isSubset(of:["parts","bus","chat_cues","join"]),
+          guard Set(section.keys).isSubset(of:["parts","bus","chat_cues","join","revisit_stems"]),
                 var parts = section["parts"] as? [Object] else { throw PlayerIssue("Supply compose_passage parts.") }
           if let join = section["join"] {
             guard let kind = join as? String, ["bar","beat"].contains(kind),
@@ -93,6 +94,7 @@ extension PassageStudio {
         scores.append(score)
         var item: Object = ["passage":score.name,"bars":Double(score.draft.length)/4,
                             "anchor_seconds":score.first.cue,"next_start":score.continuation.info()]
+        item["revisit_stems"] = score.revisit?.ids
         if !score.chatCues.isEmpty { item["chat_beats"] = score.chatCues.map(\.beat) }
         if !score.rhythmChecks.isEmpty { item["rhythm_checks"] = score.rhythmChecks.map(\.info) }
         if !score.possibleGaps.isEmpty { item["possible_gaps"] = score.possibleGaps }
@@ -106,7 +108,7 @@ extension PassageStudio {
         return try Director.json(["scheduled":false,"failed_section":index+1,"problem":reason,"prepared":details])
       }
     }
-    var report: Object = ["scheduled":false,"lead_order":order,"sections":details,
+    var report: Object = ["scheduled":false,"lead_order":order,
                           "use_passages":scores.map(\.name),"arranged_bars":Double(scores.reduce(0){ $0+$1.draft.length })/4]
     if args["schedule"] as? Bool == true {
       guard let control = dj.deckControl else { throw PlayerIssue("No live decks.") }
@@ -118,15 +120,27 @@ extension PassageStudio {
       if !review.isEmpty {
         report["review_sections"] = review.map { $0+1 }
         report["problem"] = "Source pulses differ. Review rhythm_checks before arming. Revise the draft or resubmit prepared passage IDs if intentional. Include any append_ids again."
-        return try Director.json(report)
+      } else {
+        let players = try await prepareRuns(scores)
+        try Task.checkCancellation()
+        let receipt = await control(.armBatch(players,append:additions))
+        report["receipt"] = receipt
+        report["scheduled"] = receipt.hasPrefix("Scheduled")
+        if receipt.hasPrefix("Scheduled") {
+          pendingIDs.formUnion(scores.map(\.name))
+          report["appended"] = additions.map(\.id)
+        }
       }
-      let players = try await prepareRuns(scores)
-      try Task.checkCancellation()
-      let receipt = await control(.armBatch(players,append:additions))
-      report["receipt"] = receipt
-      report["scheduled"] = receipt.hasPrefix("Scheduled")
-      if receipt.hasPrefix("Scheduled") { report["appended"] = additions.map(\.id) }
     }
+    // Read readiness after arming. Cache lookups must not cost us a cue.
+    let leads = try await leadStems(scores.flatMap(\.leadSources))
+    var start = 0
+    for i in scores.indices {
+      let end = start + scores[i].leads.count
+      details[i]["lead_stems"] = Array(leads[start..<end])
+      start = end
+    }
+    report["sections"] = details
     return try Director.json(report)
   }
 }

@@ -60,6 +60,12 @@ struct StemSet: Codable, Equatable, Sendable {
     if let hit = try? read(preferred.key,in:folder) { return hit }
     return try? read(fine.key,in:folder)
   }
+
+  // A vocal pair or a short window is not a four-lane source for a full lead.
+  static func leadSets(_ url: URL) -> [String] {
+    guard let folder = try? directory(url), FileManager.default.fileExists(atPath:folder.path) else { return [] }
+    return [preferred,fine].compactMap { try? read($0.key,in:folder).spec.key }
+  }
   private init(whole: Model) {
     model = whole
     start = nil

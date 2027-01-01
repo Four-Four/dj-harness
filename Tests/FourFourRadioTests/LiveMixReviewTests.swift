@@ -43,9 +43,41 @@ struct LiveMixReviewTests {
     #expect(history[0]["overlap_s"] as? Double == 2)
     #expect(history[0]["layer_s"] as? Double == 2)
     #expect(history[0]["layer_outside_overlap_s"] as? Double == 1)
+    #expect(history[0]["loop_s"] as? Double == 2)
+    #expect(history[0]["longest_untouched_s"] as? Double == 1)
     #expect(history[1]["lead"] as? String == "b" && history[1]["layer_s"] as? Double == 0)
     recent.interrupt()
     #expect(recent.recentLayers.isEmpty)
+  }
+
+  @Test func separateStemControlsCountOnlyPresentedChangesOncePerLane() throws {
+    let mix = bank.recent, buffer = try RecentMixTests().tone(0.1)
+    var head = Playhead(song:Song(id:"a",title:"A",url:fx.root),bpm:120)
+    mix.append(buffer,head:head)
+    var lead = DeckMonitor.Channel(id:1,title:"A",artist:"",role:.lead,stemLevels:.init(),
+                                   seconds:0,bands:.one,peak:0.5)
+    var layer = DeckMonitor.Channel(id:3,title:"B",artist:"",role:.layer,stem:"drums",
+                                    seconds:0,bands:.one,peak:0)
+    layer.filter = 0.4
+    func add() {
+      head.decks = DeckMonitor(channels:[lead,layer],name:"test",beat:0,beats:8,remaining:4)
+      mix.append(buffer,head:head)
+    }
+    add()
+    #expect(mix.recentLayers[0]["stem_moves_s"] == nil)
+    #expect(mix.recentLayers[0]["fx_s"] == nil)
+    lead.stemLevels?.gains.x = 0
+    lead.stemLevels?.room.z = 0.3
+    add()
+    lead.stemLevels?.gains.y = 0.3
+    layer.peak = 0.1
+    add()
+    let row = mix.recentLayers[0]
+    #expect(row["longest_untouched_s"] as? Double == 1)
+    #expect(row["untouched_s"] as? Double == 1)
+    #expect(row["isolated_stem_s"] as? Double == 0.5)
+    #expect(row["fx_s"] as? Double == 1)
+    #expect(row["stem_moves_s"] as? [String:Double] == ["drums":1,"bass":0.5,"vocals":1])
   }
 
   @Test func samplerIsOneChannelAndIdlePartsAreExcluded() throws {

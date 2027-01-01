@@ -131,6 +131,9 @@ extension SelectionSession {
       }
       context["tracks_with_stems"] = catalog.passageIndex.prepared.count
       if dj.stems != nil {
+        if dj.playing, review == nil, !dj.spoken, let updates = await dj.stemUpdates?(true), !updates.isEmpty {
+          context["stem_updates"] = updates
+        }
         context["stem_worker"] = await dj.stems?.status
         context["preferred_separator"] = StemSet.automatic?.model.rawValue ?? "original"
         context["separation_models"] = StemSet.Model.allCases.filter(\.ready).map(\.rawValue)

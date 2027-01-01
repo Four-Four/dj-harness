@@ -287,6 +287,7 @@ extension PassageStudio {
       let required = Set(entry.files.keys).union(entry.cuts.flatMap(\.trackIDs))
       for id in required { songs[id] = active[id] ?? library.byID[id] }
       let key = "recall-"+UUID().uuidString.prefix(10)
+      let since = ContinuousClock.now
       let prepared = try await Self.prepare { () -> ([String:RadioSample],DeckPassage?,TransitionTake?) in
         let leads = entry.draft?.parts.filter { $0.lead_beat != nil }.map(\.id) ?? []
         guard leads.allSatisfy({ library.material[$0] == nil }),
@@ -305,7 +306,11 @@ extension PassageStudio {
       }
       var row = entry.summary
       if let groove = entry.groove { row["hits"] = try JSONSerialization.jsonObject(with:JSONEncoder().encode(groove)) }
-      if let score = prepared.1 { drafts[score.name] = score; row["draft"] = score.metadata }
+      if var score = prepared.1 {
+        if jobs != nil { score.watchStems(since:since) }
+        drafts[score.name] = score
+        row["draft"] = score.metadata
+      }
       if let take = prepared.2 {
         row["audition_id"] = nextID
         row["exit_seconds"] = take.mix.exit

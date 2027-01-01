@@ -84,6 +84,25 @@ extension SelectionSession {
     return PlaybackChoice(intents:intents,accepted:accepted,performances:performances)
   }
 
+  // Reuse the producer's clock. The audible position can trail it by several
+  // seconds on AirPlay, and wall time keeps moving while playback is paused.
+  func openingTiming() async -> Object? {
+    guard let control = dj?.deckControl else { return nil }
+    let json = await control(.nextStart)
+    return try? JSONSerialization.jsonObject(with:Data(json.utf8)) as? Object
+  }
+
+  func openingUpdate() async throws -> String? {
+    guard let previous = openingSecondsLeft, let timing = await openingTiming() else { return nil }
+    guard let hold = timing["opening_reservation"] as? Object, let left = hold["seconds_left"] as? Double else {
+      openingSecondsLeft = nil
+      return "Opening reservation ended. Check deck_status before changing the first mix."
+    }
+    guard abs(left - previous) >= 15 || (left <= 15 && previous > 15) else { return nil }
+    openingSecondsLeft = left
+    return "Opening reservation update. next_start " + (try Director.json(timing))
+  }
+
   func startOpening(_ args: Object, hasSelection: Bool) async throws -> String {
     let answer: String
     guard listenerTurn, !opened, !hasSelection, let dj, !dj.playing, let open = dj.startOpening,
@@ -119,6 +138,7 @@ extension SelectionSession {
       try Task.checkCancellation()
       let live = try await open(songs,players)
       guard live.song?.id == id else { throw CancellationError() }
+      studio.pendingIDs.formUnion(scores.map(\.name))
       playback = live
       current = first
       pausedSelection = false
@@ -126,9 +146,19 @@ extension SelectionSession {
       onDeck = songs.map(\.id)
       activeByID = Dictionary(uniqueKeysWithValues:songs.map { ($0.id,$0) })
       queued = Array(songs.dropFirst())
-      answer = try Director.json(["started":id,"position_seconds":live.position,"queued":Array(onDeck.dropFirst()),
+      var receipt: Object = ["started":id,"position_seconds":live.position,"queued":Array(onDeck.dropFirst()),
         "passages":scores.map(\.name),
-        "next":"Check deck_status. Continue this set. Append new leads only. Use queue_action replace to change direction."])
+        "next":"Check deck_status. Continue this set. Append new leads only. Use queue_action replace to change direction."]
+      if args["next_id"] != nil, let timing = await openingTiming() {
+        receipt["next_start"] = timing
+        if let hold = timing["opening_reservation"] as? Object {
+          openingSecondsLeft = hold["seconds_left"] as? Double
+          receipt["next"] = "The second track is reserved. Schedule the first mix before its cue and before seconds_left runs out or this turn ends. Otherwise the Mac takes over. Append new leads only."
+        } else {
+          receipt["next"] = "No opening hold. Automatic mixing is available now. Check deck_status before scheduling."
+        }
+      }
+      answer = try Director.json(receipt)
     } catch let issue as PlayerIssue { answer = issue.localizedDescription }
     return answer
   }
